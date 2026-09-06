@@ -11,7 +11,7 @@
 - **Decisions:** [004](../decisions/004-access-path-and-tls.md) (the nginx in the router's LXC that
   reverse-proxies DSM; a 502 comes from there), [008](../decisions/008-writing-likes-to-the-nas.md)
   (likes are one File Station file).
-- **Progress:** 5 / 14
+- **Progress:** 6 / 14
 
 ## Goal
 
@@ -215,9 +215,11 @@ Found while reading the nginx log, unrelated to the 502 but not something to lea
       500-599 now says the proxy or NAS did not answer and to retry, and names the proxy as the
       place to look; 401 and 403 name the File Station permission; other statuses keep the
       folder-and-permission wording. `DsmErrorTextTest` covers all three.
-- [ ] Say which call failed. The likes texts read as one thing ("soubor s lajky") whether the
-      download or the upload raised them, which costs a diagnostic step; carry the call's method
-      into the text, or split the two texts.
+- [x] Say which call failed. **Done 2026-09-06:** the texts now read "čtení" or "ukládání souboru
+      s lajky" from the call's method. The same commit corrected the 5xx wording, which claimed a
+      5xx is between the proxy and the NAS and never a permission; DSM's nginx log says the request
+      reaches DSM and DSM's worker dies, so the text now says the response never came and names the
+      account's folder rights first. `DsmErrorTextTest` covers both.
 - [ ] If the evidence says transient: one bounded retry for the likes sync only. The upload is an
       idempotent overwrite and the download is a read, so a second attempt is safe. Never for the
       login (plan.md §2, DSM auto-block). Unit test with `MockWebServer`: 502 then 200 succeeds,
