@@ -1,9 +1,10 @@
 # 012 - The likes sync answers HTTP 502 on a second account
 
-- **Status:** Task 1 done 2026-09-06 on the second phone. The failing call is the **download**, it
-  fails **every time**, and it fails **within about a second**. The proxy and the request shape are
-  both cleared by probes the same day, which moves hypothesis 2 to the front. Task 2 still needs the
-  proxy's and DSM's own logs.
+- **Status:** Task 1 done 2026-09-06 on the second phone, and the cause is cornered: **File Station
+  fails for this account on every path, while every Photos endpoint works for the same session in
+  the same app start.** Not the proxy, not the request shape, not the path, not a missing folder.
+  Task 2 remains: DSM's own logs need root and will say why File Station answers a gateway error
+  instead of an error code.
 - **Source:** owner report, a second household account (`julinka`) on v1.0.4.
 - **Depends on:** 009 (its error texts are what made the evidence readable).
 - **Blocks:** likes on every account but the owner's.
@@ -71,21 +72,58 @@ path or reads a file, so none of this exercises the authenticated File Station r
 to come from what DSM does once it actually performs that read as `julinka`, which puts
 **hypothesis 2 ahead of hypothesis 1**.
 
-Still unknown and worth one look each: whether `homes/julinka` exists at all (the home service
-being on is not the same as her home directory having been created), and what nginx and DSM wrote
-in their own logs at the four timestamps above.
+### On the NAS over SSH, 2026-09-06
 
-## Hypotheses, most likely first
+- `homes/julinka` **exists**, modified the evening she first used the app. So the home directory
+  having never been created is not the cause.
+- It holds `Drive` and `Photos` and **no `OnThisDay` folder**, which is consistent: the download
+  fails, so the upload never runs and has never created anything.
+- The owner's `/volume1/homes/hawwwran/OnThisDay/likes.json` is there, 10,672 bytes, rewritten the
+  same afternoon by a sync from his phone.
 
-1. **The reverse proxy fails on this one request.** 502 means the upstream closed the connection or
-   answered unusably. Candidates: a response header larger than the proxy's buffer (a File Station
-   download sets `Content-Disposition` with the file name), an upstream timeout while DSM creates a
-   home folder for the first time, or a buffer or body limit that only the multipart upload hits.
-   The proxy's own error line names which; the app cannot tell them apart.
-2. **DSM answers 5xx for this account.** A home folder on a volume that is not mounted, or a File
-   Station worker refusing for that user, can surface as a gateway error rather than an envelope.
-3. **Transient.** A gateway hiccup at the moment of the first sync would look exactly like this,
-   and with no retry it becomes a permanent-looking failure on screen.
+### The path does not matter, 2026-09-06
+
+The likes folder on the second phone was pointed at three different places, each one saved and the
+app restarted:
+
+| Folder | Exists on the NAS | Result |
+| --- | --- | --- |
+| `/home/OnThisDay` | no | HTTP 502 |
+| `/home/Drive` | yes, in her home | HTTP 502 |
+| `/Homedog` | yes, a shared folder outside `/home` | HTTP 502 |
+
+Nothing was written to the NAS by any of it: the download fails first, so the upload is never
+reached. The setting was put back to `/home/OnThisDay` afterwards.
+
+**A missing folder is not the trigger, `/home` resolution is not the trigger, and the path is not
+the trigger.**
+
+### The same session is healthy for Photos, 2026-09-06
+
+One refresh on that phone, on that session, in the same app start as a 502: `Browse.Timeline.get`,
+`Browse.Item.count` and 22 `Browse.Item.list` calls across both namespaces, **26 calls, all ok**.
+
+So the session id is valid, DSM accepts it, and DSM serves every Photos endpoint to it. Only
+`SYNO.FileStation.Download` fails, and it fails with a gateway error rather than any DSM error
+code. That is the whole remaining question: **why does File Station, and only File Station, answer
+a 502 for this account?**
+
+## Hypotheses
+
+Rewritten 2026-09-06 after the probes above. The three original ones are all dead: the proxy passes
+the shape and a 101 KB body (1), DSM answers 5xx only for File Station and not for Photos on the
+same session (2, in its original "the account is broken" form), and it fails every single time (3).
+
+1. **File Station is not available to this account, and DSM's failure mode for that is a gateway
+   error rather than an error code.** The research doc says a disallowed File Station answers 105,
+   but that was observed on an account that *has* File Station. An account denied the application,
+   or a package whose worker will not start for that user, can leave DSM's own nginx with no
+   backend to talk to, which is a 502 that the router's proxy then relays untouched. The owner
+   checked this setting once; the evidence now says check it again, and check what DSM logs when it
+   is denied.
+2. **Something account-specific inside File Station itself**, such as its per-user state or index,
+   failing before any path is parsed. Fits "every path, instantly", and would show as a crashing
+   worker in DSM's logs.
 
 ## Tasks
 
