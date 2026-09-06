@@ -1,14 +1,15 @@
 # 012 - The likes sync answers HTTP 502 on a second account
 
-- **Status:** Not started. Evidence collected 2026-09-03 and 2026-09-04; the app text that produced
-  it is already corrected (task 3, first box).
+- **Status:** Task 1 done 2026-09-06 on the second phone. The failing call is the **download**, it
+  fails **every time**, and it fails **within about a second**. Task 2 is next and needs the proxy's
+  log, which is not reachable from the development machine.
 - **Source:** owner report, a second household account (`julinka`) on v1.0.4.
 - **Depends on:** 009 (its error texts are what made the evidence readable).
 - **Blocks:** likes on every account but the owner's.
 - **Decisions:** [004](../decisions/004-access-path-and-tls.md) (the nginx in the router's LXC that
   reverse-proxies DSM; a 502 comes from there), [008](../decisions/008-writing-likes-to-the-nas.md)
   (likes are one File Station file).
-- **Progress:** 1 / 9
+- **Progress:** 3 / 9
 
 ## Goal
 
@@ -31,6 +32,25 @@ wrong in words that point at the real cause.
 - The app does not retry. `AppGraph.http` sets `retryOnConnectionFailure(false)` and nothing above
   it retries, so a single 502 fails the whole sync; the notice then shows once per app start.
 
+### Added 2026-09-06, from the second phone (motorola edge 50 fusion, Android 16, `julinka`)
+
+- The failing call is `SYNO.FileStation.Download.download v2`, never the upload. The upload is not
+  reached at all: the sync aborts on the download, so nothing has ever been written to that home
+  folder and the file may still not exist.
+- It fails on every attempt. Four app starts in one minute, four 502s, no successes.
+- Each failure lands **1.0 to 1.7 seconds after app start**. That is the whole distance from cold
+  start to failed call, so the request itself is faster still. An `upstream timed out` would take
+  the proxy's read timeout, tens of seconds, so **the timeout candidate in hypothesis 1 is out**.
+  What remains there is an instant refusal: a header the proxy cannot buffer, or DSM resetting or
+  closing the connection.
+- The owner's phone completed the same call against the same NAS through the same proxy twenty
+  minutes earlier (download then upload, both ok). The proxy is not broken for this request shape
+  in general; the difference is the account.
+- Both phones were on mobile data, so both went through the proxy from outside the LAN. The access
+  path is not the difference either.
+- The corrected 5xx text from task 3 was read on the device and is right: it names the proxy and
+  does not blame permissions.
+
 ## Hypotheses, most likely first
 
 1. **The reverse proxy fails on this one request.** 502 means the upstream closed the connection or
@@ -47,11 +67,13 @@ wrong in words that point at the real cause.
 
 ### 1. Which call, and does it persist
 
-- [ ] On that phone: `adb logcat -c && adb logcat -s PhotosApi`, then open the app. Record the
+- [x] On that phone: `adb logcat -c && adb logcat -s PhotosApi`, then open the app. Record the
       failing line, which names the call (`SYNO.FileStation.Download.download v2` or
-      `.Upload.upload v2`) and the detail. Write it into this plan.
-- [ ] Force two or three more syncs (pull to refresh, or like and unlike one photo) and record
+      `.Upload.upload v2`) and the detail. Write it into this plan. **Done 2026-09-06:**
+      `SYNO.FileStation.Download.download v2: HTTP 502`, four times out of four.
+- [x] Force two or three more syncs (pull to refresh, or like and unlike one photo) and record
       whether the 502 comes every time or now and then. This separates hypothesis 3 from 1 and 2.
+      **Done 2026-09-06:** every time, and always within a second. **Hypothesis 3 is dead.**
 
 ### 2. What the proxy and DSM say
 
