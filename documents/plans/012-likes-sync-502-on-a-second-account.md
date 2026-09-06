@@ -150,9 +150,22 @@ This is the answer to "why a gateway error rather than an error code": there is 
 because there is no response at all. A denied folder does not make File Station return 105 here, it
 makes the worker exit.
 
-**What it does not yet explain:** the app still answered 502 after the ACL fix, on a session issued
-2026-09-03. If DSM carries a session's privileges from login time, only a fresh sign-in clears it.
-That is the next test and the last one.
+**What it does not explain.** Three things were tried in turn and the 502 survived all of them:
+
+| Tried, 2026-09-06 | Result |
+| --- | --- |
+| Removing the ACL deny | File Station's UI lists her home; the app still 502s |
+| A fresh sign-in on the phone | Still 502 |
+| A full DSM reboot | Still 502 |
+
+So it is not stale in-memory state, not the session, and the ACL deny was at most part of it. The
+deny was real and worth removing, but it is not the whole cause.
+
+What still separates the two accounts: the owner is in `administrators`, this account is
+`uid=1029, groups=users` only, and the owner's home is in Linux mode while every other home carries
+a Synology ACL. And one split is unexplained: File Station's **UI** works for her, while the
+**API** dies. Both go through `entry.cgi`, so the next test is whether a download from the UI, which
+uses this same `SYNO.FileStation.Download`, also fails.
 
 ### The same session is healthy for Photos, 2026-09-06
 
