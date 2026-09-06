@@ -45,4 +45,20 @@ class FakeLikesRemote : LikesRemote {
         pushes += states.toList()
         file = states.toList()
     }
+
+    /** Refuses when [file] is already there, as DSM's `overwrite=false` does with 1805. */
+    override suspend fun createIfAbsent(
+        baseUrl: HttpUrl,
+        folder: String,
+        states: Collection<LikeState>,
+        credentials: SessionCredentials,
+    ): Boolean {
+        creates++
+        if (file != null) return false
+        file = states.toList()
+        pushes += states.toList()
+        return true
+    }
+
+    var creates = 0
 }

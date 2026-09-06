@@ -19,6 +19,19 @@ interface LikesRemote {
     suspend fun pull(baseUrl: HttpUrl, folder: String, credentials: SessionCredentials): List<LikeState>
 
     suspend fun push(baseUrl: HttpUrl, folder: String, states: Collection<LikeState>, credentials: SessionCredentials)
+
+    /**
+     * Write the file only if the NAS has none, and answer whether it did. For the one case the
+     * download cannot describe: on some accounts DSM answers a likes file that is not there with
+     * no answer at all (plan 012), which looks exactly like a gateway that is down. The NAS knows
+     * which it is, so it is asked to refuse rather than the app guessing and overwriting.
+     */
+    suspend fun createIfAbsent(
+        baseUrl: HttpUrl,
+        folder: String,
+        states: Collection<LikeState>,
+        credentials: SessionCredentials,
+    ): Boolean
 }
 
 /**
@@ -45,11 +58,28 @@ class LikesNasStore(
         ApiFailure.Malformed(Allowlist.FS_DOWNLOAD, MalformedDetail.UNREADABLE_LIKES_FILE).also(ApiLog::failure)
 
     override suspend fun push(baseUrl: HttpUrl, folder: String, states: Collection<LikeState>, credentials: SessionCredentials) {
-        val bytes = json.encodeToString(LikesFile.serializer(), states.toFile()).encodeToByteArray()
-        fileStation.upload(baseUrl, folder, FILE_NAME, bytes, credentials)
+        fileStation.upload(baseUrl, folder, FILE_NAME, encode(states), credentials)
     }
+
+    override suspend fun createIfAbsent(
+        baseUrl: HttpUrl,
+        folder: String,
+        states: Collection<LikeState>,
+        credentials: SessionCredentials,
+    ): Boolean = try {
+        fileStation.upload(baseUrl, folder, FILE_NAME, encode(states), credentials, overwrite = false)
+        true
+    } catch (e: ApiFailure.DsmError) {
+        if (e.code == FILE_ALREADY_EXISTS) false else throw e
+    }
+
+    private fun encode(states: Collection<LikeState>): ByteArray =
+        json.encodeToString(LikesFile.serializer(), states.toFile()).encodeToByteArray()
 
     private companion object {
         const val FILE_NAME = "likes.json"
+
+        /** File Station's "file already exists", which is what `overwrite=false` answers. */
+        const val FILE_ALREADY_EXISTS = 1805
     }
 }

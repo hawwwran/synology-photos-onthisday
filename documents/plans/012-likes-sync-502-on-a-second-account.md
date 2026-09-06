@@ -10,7 +10,7 @@
 - **Decisions:** [004](../decisions/004-access-path-and-tls.md) (the nginx in the router's LXC that
   reverse-proxies DSM; a 502 comes from there), [008](../decisions/008-writing-likes-to-the-nas.md)
   (likes are one File Station file).
-- **Progress:** 11 / 16
+- **Progress:** 12 / 16
 
 ## Goal
 
@@ -287,13 +287,24 @@ uploads, so an account whose likes file does not exist cannot make one: the down
 upload that would have created it never runs. Decision 008's first-run path depended on the
 download answering 408 or 404, which this DSM does not do for that account.
 
-- [ ] Decide the fix with the owner. Sketch, safest first: on a 5xx from the **download**, retry the
-      upload once with **`overwrite=false`**. If the file really is absent it is created and the
-      account is bootstrapped; if it exists, DSM refuses with 1805 and nothing is overwritten, so a
-      transient 502 can never cost another device's likes the way a plain `overwrite=true` retry
-      could. Needs `overwrite=false`'s behaviour confirmed against the real NAS first.
+- [x] Decide the fix with the owner. **Done 2026-09-06**, and built: on a 5xx from the **download**
+      the sync asks the NAS to write the file with **`overwrite=false`**. The NAS knows whether the
+      file is there and the app does not, so the app stops guessing. Created means a genuine first
+      run; refused with 1805 means a file exists, the 5xx was something else, and nothing has been
+      overwritten, which keeps decision 008's rule intact and is why this is not a plain retry.
+      An unreadable file arrives as the same `Malformed` type with no status and never takes this
+      path. **Verified on the device:** the file and folder were deleted from that account's home,
+      and the next app start logged `download: HTTP 502` then `upload: ok`, recreating both with
+      byte-identical content.
+      > Blocked: only the *creating* half is verified against the real NAS. Producing the other half
+      > needs a 5xx download while the file exists, and on this account the download 5xxs only when
+      > the file is absent, so the combination cannot be staged here. That DSM answers `overwrite=false`
+      > with 1805 rather than overwriting is documented behaviour, covered by unit tests, and
+      > unverified against this NAS. If DSM ever overwrote instead, a genuine transient 5xx while a
+      > remote file existed would cost another device's likes.
 - [ ] Whatever is chosen, the text for the case must name it: today the screen tells the user to
-      check folder rights, and the folder rights are fine.
+      check folder rights, and the folder rights are fine. Less urgent now that the case resolves
+      itself, but a refused create still shows the old 5xx wording.
 
 ## Acceptance criteria
 

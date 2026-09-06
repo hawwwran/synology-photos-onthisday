@@ -2,6 +2,7 @@ package com.hawwwran.photosonthisday.likes
 
 import com.hawwwran.photosonthisday.api.ApiFailure
 import com.hawwwran.photosonthisday.api.DsmErrorText
+import com.hawwwran.photosonthisday.api.MalformedDetail
 import com.hawwwran.photosonthisday.api.Space
 import com.hawwwran.photosonthisday.data.db.LikeDao
 import com.hawwwran.photosonthisday.data.db.LikeEntity
@@ -93,7 +94,12 @@ class LikeRepository(
     private suspend fun syncOnce(session: Session): SyncResult {
         val dir = folder()
         return try {
-            val remote = nas.pull(session.baseUrl, dir, session.credentials)
+            val remote = try {
+                nas.pull(session.baseUrl, dir, session.credentials)
+            } catch (e: ApiFailure.Malformed) {
+                if (!created(session, dir, e)) throw e
+                return@syncOnce SyncResult.Success()
+            }
             var skipped = 0
             val merged = dao.reconcile { local ->
                 LikesMerge.merge(local.mapNotNull(::toState), remote).values.mapNotNull { state ->
@@ -108,6 +114,24 @@ class LikeRepository(
         } catch (e: ApiFailure) {
             SyncResult.Failed(DsmErrorText.forFailure(e))
         }
+    }
+
+    /**
+     * The first run of an account whose likes file does not exist yet, when the download cannot say
+     * so. On some accounts this DSM answers a missing likes file by killing its own worker, so the
+     * app reads a bare 5xx that is indistinguishable from a gateway that is down (plan 012). The
+     * NAS can tell the two apart: it is asked to write the file only if there is none. Created
+     * means this really was a first run and the account is now bootstrapped; refused means a file
+     * is there, the 5xx was something else, and nothing has been overwritten, which is decision
+     * 008's rule and the reason this is not simply a retry.
+     *
+     * Only a 5xx qualifies. An unreadable file also arrives as [ApiFailure.Malformed] and must
+     * never take this path.
+     */
+    private suspend fun created(session: Session, dir: String, failure: ApiFailure.Malformed): Boolean {
+        val status = MalformedDetail.httpStatus(failure.detail) ?: return false
+        if (status !in 500..599) return false
+        return nas.createIfAbsent(session.baseUrl, dir, dao.all().mapNotNull(::toState), session.credentials)
     }
 
     override suspend fun wipe() = dao.clear()

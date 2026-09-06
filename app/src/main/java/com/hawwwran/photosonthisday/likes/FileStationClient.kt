@@ -87,8 +87,19 @@ class FileStationClient(
             }
         }
 
-    /** Save the file into [folder] as [name], creating the folder if needed, overwriting if present. */
-    suspend fun upload(baseUrl: HttpUrl, folder: String, name: String, bytes: ByteArray, credentials: SessionCredentials) =
+    /**
+     * Save the file into [folder] as [name], creating the folder if needed. With [overwrite] false
+     * DSM refuses an existing file with 1805 instead of replacing it, which is how a caller that
+     * cannot tell whether the file is there asks the NAS, which can.
+     */
+    suspend fun upload(
+        baseUrl: HttpUrl,
+        folder: String,
+        name: String,
+        bytes: ByteArray,
+        credentials: SessionCredentials,
+        overwrite: Boolean = true,
+    ) =
         withContext(Dispatchers.IO) {
             val call = Allowlist.FS_UPLOAD
             Allowlist.require(call)
@@ -98,7 +109,7 @@ class FileStationClient(
                 .addFormDataPart("method", call.method)
                 .addFormDataPart("path", folder)
                 .addFormDataPart("create_parents", "true")
-                .addFormDataPart("overwrite", "true")
+                .addFormDataPart("overwrite", overwrite.toString())
                 .addFormDataPart("file", name, bytes.toRequestBody("application/json".toMediaType()))
                 .build()
             val url = SynologyClient.entryCgi(baseUrl)

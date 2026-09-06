@@ -2,6 +2,7 @@ package com.hawwwran.photosonthisday.likes
 
 import com.hawwwran.photosonthisday.api.Allowlist
 import com.hawwwran.photosonthisday.api.ApiFailure
+import com.hawwwran.photosonthisday.api.MalformedDetail
 import com.hawwwran.photosonthisday.api.SessionCredentials
 import kotlinx.coroutines.CompletableDeferred
 import com.hawwwran.photosonthisday.api.Space
@@ -64,6 +65,48 @@ class LikeRepositoryTest {
         assertTrue(result is SyncResult.Failed)
         assertTrue("nothing overwritten", remote.pushes.isEmpty())
         assertEquals("the local like is kept for the next sync", setOf("PERSONAL:1"), repo.likedKeys.first())
+    }
+
+    @Test
+    fun `a first run creates the file when the download answers nothing but a 5xx`() = runTest {
+        // Plan 012: this DSM answers a likes file that is not there by killing its own worker, so
+        // the app sees a bare 502. The account can never bootstrap unless it writes the file anyway.
+        remote.file = null
+        remote.pullFailure = ApiFailure.Malformed(Allowlist.FS_DOWNLOAD, MalformedDetail.http(502))
+        repo.toggle(Space.PERSONAL, 7)
+
+        assertEquals(SyncResult.Success(), repo.sync(session))
+
+        assertEquals(1, remote.creates)
+        assertTrue("created from the local rows", remote.file!!.any { it.key == "PERSONAL:7" && it.liked })
+    }
+
+    @Test
+    fun `a 5xx over a file that is there overwrites nothing and reports the failure`() = runTest {
+        // The same 502 when the NAS does have a file: a gateway that is genuinely down. Writing the
+        // local rows over it would lose another device's likes, so the NAS refuses and so do we.
+        remote.file = listOf(LikeState("PERSONAL:9", liked = true, updatedAt = 500))
+        remote.pullFailure = ApiFailure.Malformed(Allowlist.FS_DOWNLOAD, MalformedDetail.http(502))
+        repo.toggle(Space.PERSONAL, 7)
+
+        val result = repo.sync(session)
+
+        assertTrue("$result", result is SyncResult.Failed)
+        assertEquals(1, remote.creates)
+        assertTrue("untouched", remote.pushes.isEmpty())
+        assertEquals(listOf("PERSONAL:9"), remote.file!!.map { it.key })
+    }
+
+    @Test
+    fun `an unreadable file never takes the create path`() = runTest {
+        // It arrives as Malformed too, but with no status. Decision 008: never overwritten.
+        remote.file = listOf(LikeState("PERSONAL:9", liked = true, updatedAt = 500))
+        remote.pullFailure = ApiFailure.Malformed(Allowlist.FS_DOWNLOAD, MalformedDetail.UNREADABLE_LIKES_FILE)
+
+        assertTrue(repo.sync(session) is SyncResult.Failed)
+
+        assertEquals(0, remote.creates)
+        assertTrue("untouched", remote.pushes.isEmpty())
     }
 
     @Test

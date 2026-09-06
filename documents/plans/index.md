@@ -14,7 +14,7 @@ and what it did in the commits it names. `git log -- documents/plans` brings any
 | [006](006-likes.md) | Liking photos, stored on the NAS | Built and verified; one acceptance item needs a second device | 005, decision 008 | 16 / 21 |
 | [007](007-session-lifetime-and-thumbnail-cache.md) | Session lifetime and the thumbnail cache | Done bar one check that needs a session killed on the NAS side | 005 | 13 / 14 |
 | [008](008-day-index-and-item-cache.md) | Day index and item cache correctness | Done; two live checks parked (a date edited in Photos, the 1,220-item day) | 005 | 12 / 12 |
-| [012](012-likes-sync-502-on-a-second-account.md) | The likes sync answers HTTP 502 on a second account | That account syncs. The call fails only for a likes file that does not exist; the app's first-run path is the remaining fix | 009 | 11 / 16 |
+| [012](012-likes-sync-502-on-a-second-account.md) | The likes sync answers HTTP 502 on a second account | That account syncs, and a first run now creates the file the download cannot report as missing | 009 | 12 / 16 |
 
 ## Done, and where the record went
 
