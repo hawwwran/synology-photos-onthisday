@@ -1,6 +1,7 @@
 package com.hawwwran.photosonthisday.api
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -60,10 +61,18 @@ class DsmErrorTextTest {
         assertTrue(likesHttp, "404" in likesHttp && likesHttp.contains("složka", ignoreCase = true))
         assertTrue(likesHttp, "Synology NAS" !in likesHttp) // the address is fine; the folder is not
 
-        // Seen on a second household account, 2026-09-04: the proxy in front of DSM, not a permission.
-        val gateway = DsmErrorText.forFailure(ApiFailure.Malformed(Allowlist.FS_UPLOAD, MalformedDetail.http(502)))
-        assertTrue(gateway, "502" in gateway && gateway.contains("proxy", ignoreCase = true))
-        assertTrue(gateway, !gateway.contains("oprávnění", ignoreCase = true) || gateway.contains("ne v oprávněních"))
+        // Plan 012, 2026-09-06: DSM's own nginx logged the worker closing the connection before any
+        // response header, so a 5xx here is DSM failing, not the proxy, and it must not rule a
+        // permission out the way this text used to.
+        val gatewayUpload = DsmErrorText.forFailure(ApiFailure.Malformed(Allowlist.FS_UPLOAD, MalformedDetail.http(502)))
+        val gatewayDownload = DsmErrorText.forFailure(ApiFailure.Malformed(Allowlist.FS_DOWNLOAD, MalformedDetail.http(502)))
+        assertTrue(gatewayUpload, "502" in gatewayUpload)
+        assertTrue(gatewayUpload, "ne v oprávněních" !in gatewayUpload)
+        assertTrue(gatewayUpload, gatewayUpload.contains("práva", ignoreCase = true))
+        // Which of the two calls failed is now on screen; it used to read the same for both.
+        assertTrue(gatewayUpload, "ukládání" in gatewayUpload)
+        assertTrue(gatewayDownload, "čtení" in gatewayDownload)
+        assertNotEquals(gatewayUpload, gatewayDownload)
         val denied = DsmErrorText.forFailure(ApiFailure.Malformed(Allowlist.FS_DOWNLOAD, MalformedDetail.http(403)))
         assertTrue(denied, denied.contains("File Station"))
         assertTrue(unreadable, unreadable.contains("likes.json"))

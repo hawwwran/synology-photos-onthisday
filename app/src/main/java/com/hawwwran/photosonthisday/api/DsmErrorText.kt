@@ -42,9 +42,9 @@ object DsmErrorText {
         return when {
             failure.detail == MalformedDetail.UNREADABLE_LIKES_FILE ->
                 "Soubor likes.json ve složce pro lajky se nepodařilo přečíst. Nebyl přepsán, aby se lajky neztratily; opravte ho, nebo smažte a lajky se uloží znovu."
-            fileStation && status != null -> fileStationStatus(status)
+            fileStation && status != null -> fileStationStatus(failure.call, status)
             fileStation ->
-                "NAS odpověděl na soubor s lajky neočekávaně (${failure.detail})."
+                "NAS odpověděl na ${fileStationOperation(failure.call)} souboru s lajky neočekávaně (${failure.detail})."
             status != null -> "Adresa odpověděla chybou HTTP $status, ne jako Synology NAS."
             else -> "Adresa odpověděla, ale ne jako Synology NAS."
         }
@@ -84,18 +84,31 @@ object DsmErrorText {
     }
 
     /**
-     * A status instead of an envelope on the likes file. A 5xx never means the folder or the
-     * permission: it is the reverse proxy or DSM's own httpd failing (decision 004 puts an nginx in
-     * front of DSM), and telling the user to check permissions there sends them the wrong way.
+     * A status instead of an envelope on the likes file.
+     *
+     * The 5xx wording used to say a 5xx is between the proxy and the NAS and never a permission.
+     * Plan 012 showed that to be wrong and expensive: DSM's own nginx logged `upstream prematurely
+     * closed connection` against `scgi://unix:/run/synoscgi.sock`, so the request reached DSM and
+     * DSM's worker died without writing a response header. There is no error code because there was
+     * no response, the reverse proxy only relays it, and the old text sent the owner to look at the
+     * one component that was working. It now says what is known and names both places to look.
      */
-    private fun fileStationStatus(status: Int): String = when {
+    private fun fileStationStatus(call: ApiCall, status: Int): String = when {
         status in 500..599 ->
-            "NAS na soubor s lajky neodpověděl (HTTP $status). To je chyba mezi proxy a NAS, ne v oprávněních. Zkuste to znovu; pokud potrvá, je potřeba se podívat na reverzní proxy před DSM."
+            "NAS neodpověděl na ${fileStationOperation(call)} souboru s lajky (HTTP $status). Požadavek k DSM dorazil, ale odpověď nepřišla, takže NAS nehlásí ani kód chyby. Zkontrolujte práva účtu ke složce pro lajky; pokud jsou v pořádku, na řadě je DSM a reverzní proxy před ním."
         status == 401 || status == 403 ->
-            "NAS odmítl přístup k souboru s lajky (HTTP $status). Účet nemá pravděpodobně povolenou aplikaci File Station."
+            "NAS odmítl ${fileStationOperation(call)} souboru s lajky (HTTP $status). Účet nemá pravděpodobně povolenou aplikaci File Station."
         else ->
-            "NAS odmítl soubor s lajky (HTTP $status). Zkontrolujte, že složka pro lajky existuje a že do ní účet smí zapisovat."
+            "NAS odmítl ${fileStationOperation(call)} souboru s lajky (HTTP $status). Zkontrolujte, že složka pro lajky existuje a že do ní účet smí zapisovat."
     }
+
+    /**
+     * Which of the two File Station calls failed. Both used to read as "soubor s lajky", so the
+     * screen could not tell a failed read from a failed write, which cost a diagnostic step every
+     * time (plan 012, task 3).
+     */
+    private fun fileStationOperation(call: ApiCall): String =
+        if (call.method == Allowlist.FS_UPLOAD.method) "ukládání" else "čtení"
 
     private fun commonReason(code: Int): String = when (code) {
         100 -> "NAS nahlásil neznámou chybu."
