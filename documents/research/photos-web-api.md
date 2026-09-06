@@ -295,8 +295,11 @@ Verified on the owner's account 2026-09-03, through the app.
   answered **HTTP 502**, which the reverse proxy relayed. Every path behaved the same way, inside
   the home and in a shared folder, existing folder or not, so the folder was never the variable.
   **With the file present the same call succeeds**, which is how it was finally pinned down. The
-  404 and 408 above were observed on the owner's administrator account and still hold there; which
-  of the two accounts' behaviour is the normal one is not established.
+  404 and 408 above were observed on the owner's administrator account and still hold there:
+  re-tested the same day against `/home/OtdProbe2`, a folder that had never existed, his account
+  answered 408 and the upload created folder and file. **So this is a property of the account, not
+  of the DSM.** With a sample of two the difference is not proven, but the owner is in
+  `administrators` and the other account is in `users` only.
 - The consequence for the app is in decision 008's first-run path: an account whose likes file does
   not exist yet cannot create it, because the download fails before the upload that would write it.
   The file had to be created by hand once, after which the account syncs normally.

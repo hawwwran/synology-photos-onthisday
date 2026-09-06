@@ -10,7 +10,7 @@
 - **Decisions:** [004](../decisions/004-access-path-and-tls.md) (the nginx in the router's LXC that
   reverse-proxies DSM; a 502 comes from there), [008](../decisions/008-writing-likes-to-the-nas.md)
   (likes are one File Station file).
-- **Progress:** 12 / 16
+- **Progress:** 13 / 16
 
 ## Goal
 
@@ -118,11 +118,19 @@ credential-in-logs reason, and it shipped). And File Station's web UI downloadin
 proves nothing: the UI uses `/fbdownload/...?dlink=...&SynoToken=...`, a different route from
 `entry.cgi`, which is why it worked throughout.
 
-**What is still not known:** why `synoscgi` exits instead of answering 404. It writes nothing to
-`/var/log/messages` and leaves no core dump, so short of Synology's own source there is no way to
-see it from here. Whether the missing-file crash is particular to this account, to non-admin
-accounts, or to this DSM version is also untested: the owner's account answered 404 for a missing
-file on 2026-09-03 and has not been retried since.
+**It is the account, not the DSM.** Settled 2026-09-06 by pointing the owner's phone at
+`/home/OtdProbe2`, a folder that had never existed, exactly as the second account had been pointed
+at three folders of its own. His account answered `DSM error 408` and the upload then created the
+folder and the file, which is what the 2026-09-03 run recorded and what decision 008's first-run
+path was built on. The same condition kills the worker on the other account.
+
+What separates the two is unproven with a sample of two, but the obvious candidate is that the
+owner is in `administrators` and the second account is in `users` only.
+
+**What is still not known:** why `synoscgi` exits instead of answering 408 for that account. It
+writes nothing to `/var/log/messages` and leaves no core dump, so short of Synology's own source
+there is no seeing it from here. The app no longer needs to know: it asks the NAS to create the
+file only if absent and lets the NAS decide.
 
 ### The ACL deny, found and removed 2026-09-06
 
@@ -274,11 +282,12 @@ Found while reading the nginx log, unrelated to the 502 but not something to lea
 
 - [x] That account's likes sync succeeds: `likes.json` is in its home folder, a like survives an
       app restart, and Settings reads "V pořádku". **Verified on the device 2026-09-06**, all three.
-- [ ] The owner's account is unaffected (it syncs today; a retry must not change that).
-      > Blocked: the owner's phone was unplugged partway through the session. Re-test after the
-      > cookie change, and while it is connected also point it at a folder with no likes file, which
-      > is the one test that would say whether the missing-file crash is particular to the second
-      > account or true of this DSM for everyone.
+- [x] The owner's account is unaffected (it syncs today; a retry must not change that).
+      **Verified on his device 2026-09-06**, after the cookie change and the create-if-absent
+      change: download and upload both ok, Settings reads "V pořádku". Pointed at
+      `/home/OtdProbe2`, a folder that had never existed, his account answered **DSM error 408** and
+      the upload created folder and file, so the missing-file crash is the other account's and not
+      this DSM's. The probe folder was removed and his setting put back.
 
 ### 5. The first run of a new account cannot create the file
 
