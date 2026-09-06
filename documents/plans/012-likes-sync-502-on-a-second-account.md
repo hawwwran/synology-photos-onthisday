@@ -1,17 +1,17 @@
 # 012 - The likes sync answers HTTP 502 on a second account
 
-- **Status:** Task 1 done 2026-09-06 on the second phone, and the cause is cornered: **File Station
-  fails for this account on every path, while every Photos endpoint works for the same session in
-  the same app start.** Not the proxy, not the request shape, not the path, not a missing folder.
-  Task 2 remains: DSM's own logs need root and will say why File Station answers a gateway error
-  instead of an error code.
+- **Status:** **Cause found and fixed on the NAS, 2026-09-06.** An explicit ACL deny for the
+  account on the `homes` shared folder, inherited into every home folder including her own. File
+  Station now lists her home in DSM. The app still answers 502 on a session issued before the fix,
+  which is expected if DSM carries a session's privileges from login time; a fresh sign-in is the
+  outstanding verification.
 - **Source:** owner report, a second household account (`julinka`) on v1.0.4.
 - **Depends on:** 009 (its error texts are what made the evidence readable).
 - **Blocks:** likes on every account but the owner's.
 - **Decisions:** [004](../decisions/004-access-path-and-tls.md) (the nginx in the router's LXC that
   reverse-proxies DSM; a 502 comes from there), [008](../decisions/008-writing-likes-to-the-nas.md)
   (likes are one File Station file).
-- **Progress:** 3 / 9
+- **Progress:** 5 / 14
 
 ## Goal
 
@@ -98,6 +98,62 @@ reached. The setting was put back to `/home/OnThisDay` afterwards.
 **A missing folder is not the trigger, `/home` resolution is not the trigger, and the path is not
 the trigger.**
 
+### The cause, 2026-09-06
+
+Signed into DSM as the account, File Station opened but refused to list `home`: *"Litujeme, ale
+tomuto uživatelskému účtu nebyla přiřazena správná oprávnění pro tuto akci."* So the File Station
+**application** permission was allowed all along, as the owner had checked; what was denied was the
+**folder**.
+
+`synoacltool` on the NAS found an explicit deny on the `homes` shared folder, carrying inherit
+flags:
+
+```
+/volume1/homes            [0] user:julinka:deny:rwxpdDaARWcCo:fd--  (level:0)
+/volume1/homes/julinka    [0] user:julinka:allow:rwxpdDaARWcCo:fd-- (level:0)
+                          [1] user:julinka:deny:rwxpdDaARWcCo:fd--  (level:1)   inherited
+```
+
+The deny was on the parent, so it reached all seven home folders, her own among them, where it sat
+against her own allow. No other account carried a deny anywhere. The owner's home is in Linux mode
+with no ACL at all, which is exactly why his account never saw this.
+
+The likely intent was to stop that account browsing other people's homes, which is the default
+anyway: each user only ever sees their own `home`. The deny was both unnecessary and, with inherit
+flags, self-defeating.
+
+**Removed 2026-09-06** on the parent and applied down. Verified: no deny entries remain on `homes`,
+on any of the seven home folders, or on any of the eleven top-level shares, and File Station in DSM
+lists her home.
+
+Two things this explains that nothing else did. Every path failed because File Station never
+reached the path: it fails while working out what the account may see, and `/Homedog` died the same
+way as `/home/OnThisDay`. And it failed instantly, because nothing was ever attempted.
+
+### Where the 502 is actually made, 2026-09-06
+
+DSM's own nginx log (`/var/log/nginx/error.log` on the NAS) carries one line per failure, ten of
+them, every timestamp this plan records:
+
+```
+upstream prematurely closed connection while reading response header from upstream,
+client: <the proxy>, request: "GET /webapi/entry.cgi?api=SYNO.FileStation.Download&...",
+upstream: "scgi://unix:/run/synoscgi.sock:"
+```
+
+So the chain is: **`synoscgi` dies without writing a response header, DSM's own nginx turns that
+into a 502, and the reverse proxy in the router relays it untouched.** The proxy never had anything
+to do with it, which is why every probe through it behaved perfectly. The request does reach DSM;
+DSM crashes on it.
+
+This is the answer to "why a gateway error rather than an error code": there is no error code
+because there is no response at all. A denied folder does not make File Station return 105 here, it
+makes the worker exit.
+
+**What it does not yet explain:** the app still answered 502 after the ACL fix, on a session issued
+2026-09-03. If DSM carries a session's privileges from login time, only a fresh sign-in clears it.
+That is the next test and the last one.
+
 ### The same session is healthy for Photos, 2026-09-06
 
 One refresh on that phone, on that session, in the same app start as a 502: `Browse.Timeline.get`,
@@ -110,20 +166,12 @@ a 502 for this account?**
 
 ## Hypotheses
 
-Rewritten 2026-09-06 after the probes above. The three original ones are all dead: the proxy passes
-the shape and a 101 KB body (1), DSM answers 5xx only for File Station and not for Photos on the
-same session (2, in its original "the account is broken" form), and it fails every single time (3).
-
-1. **File Station is not available to this account, and DSM's failure mode for that is a gateway
-   error rather than an error code.** The research doc says a disallowed File Station answers 105,
-   but that was observed on an account that *has* File Station. An account denied the application,
-   or a package whose worker will not start for that user, can leave DSM's own nginx with no
-   backend to talk to, which is a 502 that the router's proxy then relays untouched. The owner
-   checked this setting once; the evidence now says check it again, and check what DSM logs when it
-   is denied.
-2. **Something account-specific inside File Station itself**, such as its per-user state or index,
-   failing before any path is parsed. Fits "every path, instantly", and would show as a crashing
-   worker in DSM's logs.
+**Closed 2026-09-06.** All three original ones were wrong, and so was the shape of the question:
+the search was for something wrong with the proxy, the request or the account's File Station
+*application* permission, and the answer was a **folder** ACL. What survives is the one lesson
+worth carrying: DSM answers a denied folder on the File Station API with a **gateway error**, not
+with an error code, so a 5xx on these calls can mean a permission problem after all. The app's
+current 5xx text says the opposite in as many words, which is task 3's second box.
 
 ## Tasks
 
@@ -139,11 +187,27 @@ same session (2, in its original "the account is broken" form), and it fails eve
 
 ### 2. What the proxy and DSM say
 
-- [ ] Read the nginx error log in the router's LXC around that timestamp. Its reason string
-      (`upstream sent too big header`, `recv() failed`, `upstream timed out`) decides the fix.
-      Record it here; if the proxy configuration changes, amend decision 004.
-- [ ] Check DSM's Log Center and the File Station log for the same minute, signed in as that
-      account. Record whether DSM saw the request at all.
+- [x] Read the nginx error log around that timestamp. **Done 2026-09-06**, and it turned out to be
+      **DSM's own nginx**, not the router's, that generates the 502. See below. Decision 004 needs
+      no amendment: nothing about the reverse proxy was ever wrong.
+- [x] Check whether DSM saw the request at all. **Done 2026-09-06:** it did, and it crashed on it.
+
+### 2b. The session id is in the NAS's logs
+
+Found while reading the nginx log, unrelated to the 502 but not something to leave unwritten.
+
+- Every failing request appears in `/var/log/nginx/error.log` **with the full query string, session
+  id included**. Research U4 records that DSM reads the session from a cookie named `id`, "which
+  keeps the session id out of the URL and therefore out of the reverse proxy's access log", and the
+  Photos thumbnail and download paths use the cookie for exactly that reason. `FileStationClient`
+  does not: both `download` and `upload` put `_sid` in the query.
+- Consequence: the likes calls write a live session id into DSM's log on every error, and into the
+  router proxy's access log on every call. Anyone who can read either has a usable session.
+
+- [ ] Send the session in the cookie for the File Station calls too, as the Photos paths already do,
+      so no live session id reaches a log. Check first that File Station accepts the cookie form;
+      research U4 only verified it for Photos.
+- [ ] Sign that phone out once the sync works, so the id now in the logs stops being live.
 
 ### 3. What the app does about it
 

@@ -14,7 +14,7 @@ and what it did in the commits it names. `git log -- documents/plans` brings any
 | [006](006-likes.md) | Liking photos, stored on the NAS | Built and verified; one acceptance item needs a second device | 005, decision 008 | 16 / 21 |
 | [007](007-session-lifetime-and-thumbnail-cache.md) | Session lifetime and the thumbnail cache | Done bar one check that needs a session killed on the NAS side | 005 | 13 / 14 |
 | [008](008-day-index-and-item-cache.md) | Day index and item cache correctness | Done; two live checks parked (a date edited in Photos, the 1,220-item day) | 005 | 12 / 12 |
-| [012](012-likes-sync-502-on-a-second-account.md) | The likes sync answers HTTP 502 on a second account | Cornered: File Station 502s for that account on every path while every Photos call on the same session works; DSM's logs need root | 009 | 3 / 9 |
+| [012](012-likes-sync-502-on-a-second-account.md) | The likes sync answers HTTP 502 on a second account | Cause found and fixed on the NAS: an inherited ACL deny crashed synoscgi. A fresh sign-in is the last verification | 009 | 5 / 14 |
 
 ## Done, and where the record went
 
