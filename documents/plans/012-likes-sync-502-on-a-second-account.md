@@ -191,6 +191,10 @@ current 5xx text says the opposite in as many words, which is task 3's second bo
       **DSM's own nginx**, not the router's, that generates the 502. See below. Decision 004 needs
       no amendment: nothing about the reverse proxy was ever wrong.
 - [x] Check whether DSM saw the request at all. **Done 2026-09-06:** it did, and it crashed on it.
+      Worth writing down: **the crash leaves no other trace.** `/var/log/messages` holds nothing at
+      the failure's timestamp, and no core dump was written that day (`/proc/sys/kernel/core_pattern`
+      sends them to `/volume1`, whose newest is from 2024). The nginx line is the only evidence
+      there is, so any further diagnosis has to come from changing something and re-testing.
 
 ### 2b. The session id is in the NAS's logs
 
