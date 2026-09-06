@@ -1,8 +1,9 @@
 # 012 - The likes sync answers HTTP 502 on a second account
 
 - **Status:** Task 1 done 2026-09-06 on the second phone. The failing call is the **download**, it
-  fails **every time**, and it fails **within about a second**. Task 2 is next and needs the proxy's
-  log, which is not reachable from the development machine.
+  fails **every time**, and it fails **within about a second**. The proxy and the request shape are
+  both cleared by probes the same day, which moves hypothesis 2 to the front. Task 2 still needs the
+  proxy's and DSM's own logs.
 - **Source:** owner report, a second household account (`julinka`) on v1.0.4.
 - **Depends on:** 009 (its error texts are what made the evidence readable).
 - **Blocks:** likes on every account but the owner's.
@@ -50,6 +51,29 @@ wrong in words that point at the real cause.
   path is not the difference either.
 - The corrected 5xx text from task 3 was read on the device and is right: it names the proxy and
   does not blame permissions.
+
+### Probes, 2026-09-06, with an invalid session id and no credentials
+
+The same download URL, `path=/home/OnThisDay/likes.json`, `_sid=bogus`, sent three ways:
+
+| Path | Result |
+| --- | --- |
+| Straight to DSM on the LAN (`192.168.32.13:5001`) | HTTP 200, `{"error":{"code":119},"success":false}`, 12 ms |
+| Through the proxy, from the second phone on mobile data | HTTP 200, same envelope, 1.1 s, `Server: nginx/1.22.1` |
+| `SYNO.API.Info` through the proxy, a 101 KB body | HTTP 200, whole body delivered |
+
+What this settles: the proxy passes this URL and this response shape, and a response body two
+orders of magnitude larger than a likes file goes through it intact. So a URL-length or
+general-body limit is not the cause, and the request shape does not break DSM.
+
+What it does not settle: DSM rejects an invalid session at code 119 **before** it looks at the
+path or reads a file, so none of this exercises the authenticated File Station read. The 502 has
+to come from what DSM does once it actually performs that read as `julinka`, which puts
+**hypothesis 2 ahead of hypothesis 1**.
+
+Still unknown and worth one look each: whether `homes/julinka` exists at all (the home service
+being on is not the same as her home directory having been created), and what nginx and DSM wrote
+in their own logs at the four timestamps above.
 
 ## Hypotheses, most likely first
 
