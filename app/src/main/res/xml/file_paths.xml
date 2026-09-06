@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
-    <!-- The temp copies the share flow writes; nothing else is exposed. -->
+    <!-- What the share flow writes: temp copies of originals, and the exported log. -->
     <cache-path name="shared" path="shared/" />
     <!-- Downloaded update APKs handed to the system installer via FileProvider. -->
     <cache-path name="updates" path="updates/" />

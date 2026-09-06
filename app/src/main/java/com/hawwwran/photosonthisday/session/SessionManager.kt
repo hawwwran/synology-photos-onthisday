@@ -64,11 +64,13 @@ class SessionManager(
         val previous = store.lastIdentity()
         val current = AccountIdentity(baseUrl.toString(), accountName)
         if (previous != null && previous != current) {
+            SessionLog.record(SessionEvent.ACCOUNT_CHANGED)
             wipeAll()
             accountChangeOnlyWipers.forEach { it.wipe() }
         }
 
         store.save(Session(baseUrl, accountName, result.credentials), result.deviceId)
+        SessionLog.record(SessionEvent.SIGNED_IN)
         return SignInOutcome.Success
     }
 
@@ -84,6 +86,7 @@ class SessionManager(
         }
         store.clearCredentials()
         wipeAll()
+        SessionLog.record(SessionEvent.SIGNED_OUT)
     }
 
     /**
@@ -93,6 +96,7 @@ class SessionManager(
      * 2026-09-03).
      */
     suspend fun onSessionExpired(sid: String) {
+        SessionLog.record(SessionEvent.EXPIRY_REPORTED)
         store.markExpired(sid)
     }
 

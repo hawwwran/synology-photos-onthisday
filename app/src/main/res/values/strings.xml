@@ -79,6 +79,11 @@
     <string name="settings_likes_sync_expired">Nepodařilo se: NAS ukončil relaci</string>
     <string name="settings_likes_sync_failed">Nepodařilo se: %1$s</string>
 
+    <string name="settings_log">Záznam aplikace</string>
+    <string name="settings_log_value">Posledních %1$d řádků, bez hesel a odkazů na sdílení</string>
+    <string name="settings_share_log">Sdílet záznam</string>
+    <string name="settings_log_share_failed">Záznam se nepodařilo připravit.</string>
+
     <!-- Updates -->
     <string name="update_banner">Nová verze — v%1$s</string>
     <string name="settings_version">Verze v%1$s</string>

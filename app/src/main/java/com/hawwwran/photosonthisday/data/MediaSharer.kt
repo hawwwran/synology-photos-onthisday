@@ -23,7 +23,7 @@ class MediaSharer(
     private val context: Context,
     private val http: OkHttpClient,
 ) {
-    private val dir: File get() = File(context.cacheDir, SHARE_DIR)
+    private val dir: File get() = File(context.cacheDir, SHARE_CACHE_DIR)
 
     suspend fun prepare(baseUrl: HttpUrl, space: Space, unitId: Int, sid: String, token: String?): ShareResult =
         withContext(Dispatchers.IO) {
@@ -52,7 +52,6 @@ class MediaSharer(
     }
 
     private companion object {
-        const val SHARE_DIR = "shared"
         const val MAX_AGE_MS = 60L * 60L * 1000L
     }
 }

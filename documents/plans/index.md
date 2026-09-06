@@ -48,8 +48,10 @@ how a reader checks that plan.md §2 is still true.
 - **Only allowlisted triples.** `SynologyClient.call` calls `Allowlist.require` before building a
   request; `SynologyClientTest` asserts a triple off the list never reaches the network.
 - **Never log a response body.** `LoggingRuleTest` allows `android.util.Log` only in `ApiLog`,
-  `IndexLog` and `UpdateLog`, and asserts none of their functions takes free text; `HardeningTest`
-  asserts failure messages carry the call name and a code and never body fields.
+  `IndexLog`, `SessionLog` and `UpdateLog`, and asserts none of their functions takes free text;
+  `HardeningTest` asserts failure messages carry the call name and a code and never body fields.
+  The same test allows `LogFile.write` only in those loggers, which is what keeps the rolling log
+  Settings shares free of anything private once it leaves the phone.
 - **Never store the password.** `SessionStore` has no password key; `SessionManagerTest` and a
   source search confirm no path writes one.
 - **HTTPS with a trusted certificate.** No `usesCleartextTraffic`, no network-security-config, no

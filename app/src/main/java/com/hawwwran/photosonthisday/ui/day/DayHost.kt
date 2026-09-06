@@ -33,6 +33,7 @@ import com.hawwwran.photosonthisday.data.FetchFailure
 import com.hawwwran.photosonthisday.data.SaveResult
 import com.hawwwran.photosonthisday.data.ShareResult
 import com.hawwwran.photosonthisday.data.fileProviderAuthority
+import com.hawwwran.photosonthisday.log.exportLog
 import com.hawwwran.photosonthisday.session.Session
 import com.hawwwran.photosonthisday.session.SessionStore
 import com.hawwwran.photosonthisday.update.UpdateViewModel
@@ -156,6 +157,25 @@ fun DayHost(graph: AppGraph, session: Session, updateViewModel: UpdateViewModel,
         }
     }
 
+    // Settings hands the rolling log to the share sheet as a text attachment. Its lines come from
+    // the allowlisted loggers only (`LoggingRuleTest`), so there is nothing private to redact here.
+    val shareLog: () -> Unit = {
+        scope.launch {
+            val log = exportLog(context)
+            if (log == null) {
+                toast(context.getString(R.string.settings_log_share_failed))
+            } else {
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_STREAM, FileProvider.getUriForFile(context, fileProviderAuthority(context), log))
+                    putExtra(Intent.EXTRA_SUBJECT, log.name)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(Intent.createChooser(send, context.getString(R.string.settings_share_log)))
+            }
+        }
+    }
+
     when (val current = nav) {
         DayNav.Grid -> DayScreen(
             viewModel = viewModel,
@@ -202,6 +222,7 @@ fun DayHost(graph: AppGraph, session: Session, updateViewModel: UpdateViewModel,
                 likedByYear = likedByYear,
                 onLikedByYearChange = { value -> scope.launch { graph.sessionStore.setLikedByYear(value) } },
                 onClearCache = { graph.thumbnailWiper.wipe() },
+                onShareLog = shareLog,
                 updateViewModel = updateViewModel,
                 onBack = { nav = DayNav.Grid },
                 onSignOut = onSignOut,

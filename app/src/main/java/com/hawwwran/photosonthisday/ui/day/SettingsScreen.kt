@@ -1,6 +1,8 @@
 package com.hawwwran.photosonthisday.ui.day
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -36,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import coil3.SingletonImageLoader
 import com.hawwwran.photosonthisday.R
 import com.hawwwran.photosonthisday.likes.SyncResult
+import com.hawwwran.photosonthisday.log.LogFile
 import com.hawwwran.photosonthisday.ui.formatBytes
 import com.hawwwran.photosonthisday.update.UpdateUiState
 import com.hawwwran.photosonthisday.update.UpdateViewModel
@@ -61,6 +64,8 @@ fun SettingsScreen(
     likedByYear: Boolean,
     onLikedByYearChange: (Boolean) -> Unit,
     onClearCache: suspend () -> Unit,
+    /** Writes the rolling log to a shareable copy and opens the share sheet; see `DayHost`. */
+    onShareLog: () -> Unit,
     /** The activity-scoped instance that drives the banner and modal in `AppRoot`. */
     updateViewModel: UpdateViewModel,
     onBack: () -> Unit,
@@ -89,7 +94,7 @@ fun SettingsScreen(
         },
     ) { insets ->
         Column(
-            modifier = Modifier.fillMaxSize().padding(insets).padding(24.dp),
+            modifier = Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Setting(stringResource(R.string.settings_nas), baseUrl)
@@ -123,6 +128,14 @@ fun SettingsScreen(
                 scope.launch { onClearCache(); cacheGeneration++ }
             }) {
                 Text(stringResource(R.string.settings_clear_cache))
+            }
+            HorizontalDivider()
+            Setting(
+                stringResource(R.string.settings_log),
+                stringResource(R.string.settings_log_value, LogFile.MAX_LINES),
+            )
+            OutlinedButton(onClick = onShareLog) {
+                Text(stringResource(R.string.settings_share_log))
             }
             HorizontalDivider()
             val updateState by updateViewModel.state.collectAsState()

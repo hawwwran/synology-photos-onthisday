@@ -20,6 +20,7 @@ import com.hawwwran.photosonthisday.data.buildImageLoader
 import com.hawwwran.photosonthisday.likes.FileStationClient
 import com.hawwwran.photosonthisday.likes.LikeRepository
 import com.hawwwran.photosonthisday.likes.LikesNasStore
+import com.hawwwran.photosonthisday.log.LogFile
 import kotlinx.coroutines.flow.first
 import com.hawwwran.photosonthisday.data.db.AppDatabase
 import com.hawwwran.photosonthisday.data.db.MIGRATIONS
@@ -28,6 +29,7 @@ import com.hawwwran.photosonthisday.session.SessionManager
 import com.hawwwran.photosonthisday.session.SessionStore
 import com.hawwwran.photosonthisday.session.sessionDataStore
 import okhttp3.OkHttpClient
+import java.io.File
 import java.util.concurrent.TimeUnit
 
 /**
@@ -41,8 +43,14 @@ class OnThisDayApp : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
+        // Before the graph, so anything it logs while building is in the file Settings shares.
+        LogFile.start(File(filesDir, "logs"), appVersion())
         graph = AppGraph(this)
     }
+
+    private fun appVersion(): String = runCatching {
+        packageManager.getPackageInfo(packageName, 0).versionName
+    }.getOrNull() ?: "?"
 
     /**
      * One image loader for the app; see [buildImageLoader] for the guards around its disk cache.

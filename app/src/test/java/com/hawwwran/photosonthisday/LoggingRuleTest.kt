@@ -11,13 +11,24 @@ import java.io.File
  * `android.util.Log`, and none of their functions accepts free text (a `String`, `CharSequence`
  * or `Any` parameter), so every line they can write is built from a call name, a code, an enum, a
  * count or an exception's class name.
+ *
+ * A third check extends the same rule to `LogFile`, the rolling file Settings shares. It leaves
+ * the phone, so its lines have to come from the same loggers and nowhere else.
  */
 class LoggingRuleTest {
 
     private val root = File("src/main/java/com/hawwwran/photosonthisday")
 
     /** The allowlist. Adding a logger means adding it here, and it must pass the second test. */
-    private val loggers = setOf("api/ApiLog.kt", "data/IndexLog.kt", "update/UpdateLog.kt")
+    private val loggers = setOf(
+        "api/ApiLog.kt",
+        "data/IndexLog.kt",
+        "session/SessionLog.kt",
+        "update/UpdateLog.kt",
+    )
+
+    /** `LogFile.start` names the build once at launch; only the application class may call it. */
+    private val logFileStarters = setOf("OnThisDayApp.kt")
 
     private val logCall = Regex("""\bLog\.[dwiev]\(""")
     private val logImport = Regex("""^import android\.util\.Log\b""", RegexOption.MULTILINE)
@@ -38,6 +49,19 @@ class LoggingRuleTest {
         assertTrue("these files log directly instead of through a logger: $offenders", offenders.isEmpty())
         val missing = loggers.filter { logger -> sources().none { it.first == logger } }
         assertTrue("allowlisted loggers that do not exist: $missing", missing.isEmpty())
+    }
+
+    @Test
+    fun `only the named loggers write to the shared log file`() {
+        val write = Regex("""\bLogFile\.write\(""")
+        val start = Regex("""\bLogFile\.start\(""")
+        val writers = sources().filter { (_, text) -> write.containsMatchIn(text) }.map { it.first }
+        assertTrue(
+            "these files put lines in the shared log without going through a logger: ${writers - loggers}",
+            writers.toSet() == loggers,
+        )
+        val starters = sources().filter { (_, text) -> start.containsMatchIn(text) }.map { it.first }.toSet()
+        assertTrue("LogFile.start is called outside $logFileStarters: $starters", starters == logFileStarters)
     }
 
     @Test
