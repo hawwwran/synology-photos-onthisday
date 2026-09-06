@@ -1,17 +1,16 @@
 # 012 - The likes sync answers HTTP 502 on a second account
 
-- **Status:** **Cause found and fixed on the NAS, 2026-09-06.** An explicit ACL deny for the
-  account on the `homes` shared folder, inherited into every home folder including her own. File
-  Station now lists her home in DSM. The app still answers 502 on a session issued before the fix,
-  which is expected if DSM carries a session's privileges from login time; a fresh sign-in is the
-  outstanding verification.
+- **Status:** **Trigger found and the account syncs, 2026-09-06.** The call fails only when the
+  likes file **does not exist**; with a file present it succeeds. The file was created by hand once
+  and that account's likes now sync, survive a restart and read "V pořádku". What is left is the
+  app's own first-run path, which cannot create a file it must download first.
 - **Source:** owner report, a second household account (`julinka`) on v1.0.4.
 - **Depends on:** 009 (its error texts are what made the evidence readable).
 - **Blocks:** likes on every account but the owner's.
 - **Decisions:** [004](../decisions/004-access-path-and-tls.md) (the nginx in the router's LXC that
   reverse-proxies DSM; a 502 comes from there), [008](../decisions/008-writing-likes-to-the-nas.md)
   (likes are one File Station file).
-- **Progress:** 6 / 14
+- **Progress:** 11 / 16
 
 ## Goal
 
@@ -98,7 +97,34 @@ reached. The setting was put back to `/home/OnThisDay` afterwards.
 **A missing folder is not the trigger, `/home` resolution is not the trigger, and the path is not
 the trigger.**
 
-### The cause, 2026-09-06
+### The trigger, 2026-09-06
+
+Everything above shares one property nobody had noticed: **every path tried on that account
+pointed at a file that did not exist.** `/home/OnThisDay/likes.json`, `/home/Drive/likes.json`,
+`/Homedog/likes.json`, none of them were there.
+
+A `likes.json` holding `{"likes":[]}` was written into her home by hand over SSH. The very next app
+start: `SYNO.FileStation.Download.download v2: ok`, then `SYNO.FileStation.Upload.upload v2: ok`.
+Liking a photo wrote the key into the file on the NAS, and it survived a restart with a clean sync
+both ways. Settings reads "V pořádku".
+
+So the call fails only for a file that is not there, and succeeds for one that is. That is the
+whole difference, and it explains why the owner's account never met it: his likes file has existed
+since 2026-09-03.
+
+**Two dead ends worth recording so nobody repeats them.** Sending the session in the `id` cookie
+instead of `_sid` in the query changed nothing about the 502 (it is still worth having, for the
+credential-in-logs reason, and it shipped). And File Station's web UI downloading the same file
+proves nothing: the UI uses `/fbdownload/...?dlink=...&SynoToken=...`, a different route from
+`entry.cgi`, which is why it worked throughout.
+
+**What is still not known:** why `synoscgi` exits instead of answering 404. It writes nothing to
+`/var/log/messages` and leaves no core dump, so short of Synology's own source there is no way to
+see it from here. Whether the missing-file crash is particular to this account, to non-admin
+accounts, or to this DSM version is also untested: the owner's account answered 404 for a missing
+file on 2026-09-03 and has not been retried since.
+
+### The ACL deny, found and removed 2026-09-06
 
 Signed into DSM as the account, File Station opened but refused to list `home`: *"Litujeme, ale
 tomuto uživatelskému účtu nebyla přiřazena správná oprávnění pro tuto akci."* So the File Station
@@ -221,10 +247,12 @@ Found while reading the nginx log, unrelated to the 502 but not something to lea
 - Consequence: the likes calls write a live session id into DSM's log on every error, and into the
   router proxy's access log on every call. Anyone who can read either has a usable session.
 
-- [ ] Send the session in the cookie for the File Station calls too, as the Photos paths already do,
-      so no live session id reaches a log. Check first that File Station accepts the cookie form;
-      research U4 only verified it for Photos.
-- [ ] Sign that phone out once the sync works, so the id now in the logs stops being live.
+- [x] Send the session in the cookie for the File Station calls too, as the Photos paths already do,
+      so no live session id reaches a log. **Done 2026-09-06:** File Station accepts the cookie on
+      both calls, verified on the device. It did not affect the 502.
+- [x] Sign that phone out once the sync works, so the id now in the logs stops being live.
+      **Overtaken 2026-09-06:** the NAS was rebooted during the investigation, which invalidated
+      every session, so the ids in those log lines are already dead.
 
 ### 3. What the app does about it
 
@@ -244,16 +272,42 @@ Found while reading the nginx log, unrelated to the 502 but not something to lea
 
 ### 4. Verify
 
-- [ ] That account's likes sync succeeds: `likes.json` is in its home folder, a like survives an
-      app restart, and Settings reads "V pořádku".
+- [x] That account's likes sync succeeds: `likes.json` is in its home folder, a like survives an
+      app restart, and Settings reads "V pořádku". **Verified on the device 2026-09-06**, all three.
 - [ ] The owner's account is unaffected (it syncs today; a retry must not change that).
+      > Blocked: the owner's phone was unplugged partway through the session. Re-test after the
+      > cookie change, and while it is connected also point it at a folder with no likes file, which
+      > is the one test that would say whether the missing-file crash is particular to the second
+      > account or true of this DSM for everyone.
+
+### 5. The first run of a new account cannot create the file
+
+The defect this uncovered, and the only part still in the app's hands. The sync downloads before it
+uploads, so an account whose likes file does not exist cannot make one: the download fails and the
+upload that would have created it never runs. Decision 008's first-run path depended on the
+download answering 408 or 404, which this DSM does not do for that account.
+
+- [ ] Decide the fix with the owner. Sketch, safest first: on a 5xx from the **download**, retry the
+      upload once with **`overwrite=false`**. If the file really is absent it is created and the
+      account is bootstrapped; if it exists, DSM refuses with 1805 and nothing is overwritten, so a
+      transient 502 can never cost another device's likes the way a plain `overwrite=true` retry
+      could. Needs `overwrite=false`'s behaviour confirmed against the real NAS first.
+- [ ] Whatever is chosen, the text for the case must name it: today the screen tells the user to
+      check folder rights, and the folder rights are fine.
 
 ## Acceptance criteria
 
-- [ ] The cause of the 502 is written down, in the proxy's or DSM's own words, not inferred.
-- [ ] The second account either syncs, or this plan records exactly what has to change on the NAS
-      and why the app cannot do it.
-- [ ] Whatever the cause turns out to be, the text the user reads names it correctly.
+- [x] The cause of the 502 is written down, in the proxy's or DSM's own words, not inferred.
+      DSM's nginx: `upstream prematurely closed connection while reading response header`, against
+      `scgi://unix:/run/synoscgi.sock`. The trigger is a file that does not exist, established by
+      making one exist. Why `synoscgi` exits rather than answering 404 stays unknown and unknowable
+      from here; that is recorded rather than guessed at.
+- [x] The second account either syncs, or this plan records exactly what has to change on the NAS
+      and why the app cannot do it. **It syncs.** What had to change: the likes file created once by
+      hand.
+- [ ] Whatever the cause turns out to be, the text the user reads names it correctly. The 5xx text
+      no longer denies that a permission could be involved, but it still cannot say "the file is not
+      there yet", because the app cannot tell that case from a real gateway failure. Task 5 decides.
 
 ## On completion
 

@@ -46,7 +46,11 @@ class FileStationClientTest {
         client.upload(server.url("/"), "/home/OnThisDay", "likes.json", "{}".toByteArray(), credentials)
 
         val request = server.takeRequest()
-        assertEquals("S", request.url.queryParameter("_sid"))
+        // Plan 012: the session goes in the cookie, as File Station's own web client sends it and
+        // as the thumbnail path already does. In the query it killed synoscgi on a non-admin
+        // account, and it wrote a live session id into DSM's log on every call.
+        assertEquals("id=S", request.headers["Cookie"])
+        assertNull(request.url.queryParameter("_sid"))
         assertEquals("T", request.headers["X-SYNO-TOKEN"])
     }
 

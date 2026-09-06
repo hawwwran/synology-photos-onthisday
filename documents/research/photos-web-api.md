@@ -287,6 +287,27 @@ Verified on the owner's account 2026-09-03, through the app.
 - Error codes here are File Station's own, not the Auth ones: 407 is "operation not permitted"
   rather than the login's auto-block, which is why `DsmErrorText` picks its table from the api.
 
+**Corrections and additions, 2026-09-06 (plan 012), from a second, non-administrator account.**
+
+- **A file that is not there does not always answer 404.** On that account, `download` for a path
+  whose file did not exist made `synoscgi` exit without writing a response header; DSM's own nginx
+  logged `upstream prematurely closed connection` against `scgi://unix:/run/synoscgi.sock` and
+  answered **HTTP 502**, which the reverse proxy relayed. Every path behaved the same way, inside
+  the home and in a shared folder, existing folder or not, so the folder was never the variable.
+  **With the file present the same call succeeds**, which is how it was finally pinned down. The
+  404 and 408 above were observed on the owner's administrator account and still hold there; which
+  of the two accounts' behaviour is the normal one is not established.
+- The consequence for the app is in decision 008's first-run path: an account whose likes file does
+  not exist yet cannot create it, because the download fails before the upload that would write it.
+  The file had to be created by hand once, after which the account syncs normally.
+- **The session may be sent in the `id` cookie on these calls too**, not only `_sid` in the query.
+  Verified on both `download` and `upload`. Worth doing: the query form writes a live session id
+  into DSM's error log and the reverse proxy's access log, which is the reason U4 gives for the
+  cookie on the Photos paths.
+- **File Station's own web UI does not download through `entry.cgi`.** It uses
+  `/fbdownload/<name>?dlink=<hex>&mode=download&SynoToken=<token>`, a different route, so "the UI
+  can download it" says nothing about whether the API can.
+
 ## U5. Taken time
 
 `time` is epoch **seconds**. `indexed_time` is epoch **milliseconds**. Do not mix them up when

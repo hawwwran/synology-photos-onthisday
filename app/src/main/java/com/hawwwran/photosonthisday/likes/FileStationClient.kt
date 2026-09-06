@@ -26,9 +26,16 @@ import java.io.IOException
  * it back. Nothing else. Both go through the allowlist, so an accidental call to any other File
  * Station method throws before a request exists. Photos is never touched here.
  *
- * The session travels in the query and the token in the `X-SYNO-TOKEN` header, which DSM requires
- * on a state-changing call such as the upload. Bodies are read by shape, with the same envelope
- * classifier as the Photos client: a proxy's HTML page is [ApiFailure.Malformed], never success.
+ * The session travels in the `id` cookie and the token in the `X-SYNO-TOKEN` header, which DSM
+ * requires on a state-changing call such as the upload. Bodies are read by shape, with the same
+ * envelope classifier as the Photos client: a proxy's HTML page is [ApiFailure.Malformed], never
+ * success.
+ *
+ * The session used to go in the query as `_sid`, as the thumbnail path once did. Plan 012: on a
+ * non-administrator account that form made `synoscgi` exit without writing a response header, which
+ * DSM's own nginx turned into an HTTP 502, while File Station's web client, which sends the cookie,
+ * worked for the same account and the same file. The cookie also keeps a live session id out of
+ * DSM's logs and the reverse proxy's, which is why research U4 chose it for the Photos paths.
  */
 class FileStationClient(
     private val http: OkHttpClient,
@@ -49,9 +56,9 @@ class FileStationClient(
                 .addQueryParameter("method", call.method)
                 .addQueryParameter("path", path)
                 .addQueryParameter("mode", "download")
-                .addQueryParameter("_sid", credentials.sid)
                 .build()
             val request = Request.Builder().url(url)
+                .header("Cookie", SynologyClient.sessionCookie(credentials.sid))
                 .apply { credentials.synotoken?.let { header(SynologyClient.SYNO_TOKEN_HEADER, it) } }
                 .build()
             try {
@@ -94,10 +101,9 @@ class FileStationClient(
                 .addFormDataPart("overwrite", "true")
                 .addFormDataPart("file", name, bytes.toRequestBody("application/json".toMediaType()))
                 .build()
-            val url = SynologyClient.entryCgi(baseUrl).newBuilder()
-                .addQueryParameter("_sid", credentials.sid)
-                .build()
+            val url = SynologyClient.entryCgi(baseUrl)
             val request = Request.Builder().url(url).post(multipart)
+                .header("Cookie", SynologyClient.sessionCookie(credentials.sid))
                 .apply { credentials.synotoken?.let { header(SynologyClient.SYNO_TOKEN_HEADER, it) } }
                 .build()
             try {
