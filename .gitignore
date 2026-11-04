@@ -13,3 +13,6 @@ captures/
 # capture from a real NAS is ever committed. See documents/research/README.md.
 documents/research/observation-*/
 __pycache__/
+
+# Release APKs kept locally for handing out; the published copies live on GitHub releases.
+public/
