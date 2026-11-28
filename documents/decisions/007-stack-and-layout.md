@@ -23,8 +23,8 @@ The strumbook skeleton, with this app's dependencies:
 | Storage | Room for the index, DataStore for the session |
 | Build | AGP 8.13, `minSdk 26`, `targetSdk 35`, `compileSdk 36`, Gradle daemon on JDK 21 |
 
-- Application id and namespace: **`com.hawwwran.photosonthisday`**, per `~/CLAUDE.md`. Never a
-  `simpleway` namespace: that is the employer's, and this is personal work.
+- Application id and namespace: **`com.hawwwran.photosonthisday`**, per `~/CLAUDE.md`. Never the
+  employer's namespace: this is personal work.
 - Displayed name: **On This Day**. Gradle project name `OnThisDay`.
 - Single `:app` module. The pure logic sits in `core/`, which needs no Android dependency and is
   where the tests are, so a module split can happen later if it earns itself.

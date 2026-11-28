@@ -91,8 +91,7 @@ gitignored and stays that way: see `documents/research/README.md` for why.
 ## Application id
 
 `com.hawwwran.photosonthisday`. Namespace, application id, `.desktop`-equivalent identifiers,
-everything. **Never `cz.simpleway.*` or `com.simpleway.*`**: simpleway is the employer, and
-this is personal work.
+everything. **Never the employer's namespace**: this is personal work.
 
 ## Icon
 
