@@ -17,8 +17,8 @@ android {
         // every supported level (decision 004, amended 2026-09-03). Household phones are newer.
         minSdk = 29
         targetSdk = 35
-        versionCode = 8
-        versionName = "1.1.1"
+        versionCode = 9
+        versionName = "1.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         setProperty("archivesBaseName", "OnThisDay-$versionName")
     }
