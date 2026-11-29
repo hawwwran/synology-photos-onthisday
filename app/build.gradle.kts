@@ -26,11 +26,20 @@ android {
     signingConfigs {
         create("release") {
             // Keystore stays out of git; credentials come from ~/.gradle/gradle.properties.
-            val ks = rootProject.file("keystore.jks")
+            // The release script builds in a fresh clone, which has no keystore, and points
+            // at the checkout's with -POTD_KEYSTORE_FILE.
+            val ksProperty = project.findProperty("OTD_KEYSTORE_FILE") as? String
+            val ks = rootProject.file(ksProperty ?: "keystore.jks")
+            // Stops with the path that was given, before the packageRelease guard below would
+            // stop for a missing keystore.jks at the repo root.
+            if (ksProperty != null && !ks.isFile) {
+                throw GradleException("OTD_KEYSTORE_FILE is not a file: $ks")
+            }
             if (ks.exists()) {
                 storeFile = ks
                 storePassword = (project.findProperty("OTD_KEYSTORE_PASSWORD") as? String) ?: ""
-                keyAlias = (project.findProperty("OTD_KEY_ALIAS") as? String) ?: "onthisday"
+                // Blank counts as missing here and in the release script's check alike.
+                keyAlias = (project.findProperty("OTD_KEY_ALIAS") as? String)?.takeIf { it.isNotBlank() } ?: "onthisday"
                 keyPassword = (project.findProperty("OTD_KEY_PASSWORD") as? String) ?: ""
             }
         }
@@ -52,6 +61,21 @@ android {
                 "proguard-rules.pro",
             )
             signingConfig = signingConfigs.getByName("release")
+        }
+    }
+
+    // Without a keystore a release APK or bundle would come out unsigned, and no phone could take
+    // it over its installed copy. Debug builds go on without one, and so does Android Studio's
+    // Generate Signed APK, which hands AGP a key of its own. The name filter is the lazy one: it
+    // creates no task to read its name.
+    val releaseKeystore = signingConfigs.getByName("release").storeFile
+    val injectedKey = project.hasProperty("android.injected.signing.store.file")
+    val signedOutputs = setOf("packageRelease", "signReleaseBundle", "packageReleaseUniversalApk")
+    tasks.named { it in signedOutputs }.configureEach {
+        doFirst {
+            if (releaseKeystore == null && !injectedKey) {
+                throw GradleException("No keystore.jks at the repo root: a release build is signed with it (CLAUDE.md, \"Release signing\")")
+            }
         }
     }
 

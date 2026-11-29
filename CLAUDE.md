@@ -45,7 +45,7 @@ Full list in `plan.md` §2. The ones easiest to break by accident:
 ```bash
 ./gradlew testDebugUnitTest    # JVM unit tests; core/ logic is pure and lives here
 ./gradlew assembleDebug        # debug APK in app/build/outputs/apk/debug/
-./gradlew assembleRelease      # needs the keystore below
+./gradlew assembleRelease      # needs the keystore below, as does `build`, which packages release too
 ```
 
 `connectedDebugAndroidTest` **uninstalls the app when it finishes**, and the uninstall takes the
@@ -63,16 +63,40 @@ The keystore exists: `keystore.jks` at the repo root (gitignored), alias `onthis
 `~/.gradle/gradle.properties`. The keystore **and** those lines **must be backed up**: losing
 either means installed copies can never be upgraded in place again. Debug builds co-sign with the
 release key when the keystore is present, so `installDebug` upgrades a release install without
-uninstalling.
+uninstalling. The release script builds in a fresh clone, which has no keystore, and passes the
+checkout's as `-POTD_KEYSTORE_FILE`.
 
 ## Releasing
 
-`~/SynologyDrive/Development/linux/hwntools-custom-packages/releases/release-photos-onthisday.sh`
-(a hwntools launcher package) cuts a release: it clones `origin/main` fresh, so **main must be
-pushed first**, bumps `versionName`/`versionCode` in `app/build.gradle.kts`, builds a signed
-`assembleRelease`, verifies it with `apksigner`, tags `vX.Y.Z`, and uploads the APK to a GitHub
-release (release notes drafted by `claude` from the commit log). The build is local; nothing is
-built on GitHub. The APK is attached as `OnThisDay-<ver>.apk`.
+`.project-manager/release`, run from Project Manager
+(`~/git/project-manager/docs/project-folder.md`), cuts a release. Project Manager picks the
+version, drafts the notes and clones `origin/main` fresh, so **main must be pushed first**. The
+"Android app" action then bumps `versionName`/`versionCode` in `app/build.gradle.kts`, commits
+and tags `vX.Y.Z` in the clone (before the build, so that the APK records the release commit),
+runs the unit tests, builds and signs the APK on this computer, and builds the channel's F-Droid
+repo with the APK, which checks its package, version and certificate. Only then
+does anything leave the machine: it publishes the APK in two places, a GitHub release, as
+`OnThisDay-<ver>.apk`, where the in-app updater finds it, and the F-Droid repo of the hwnhub
+channel. For the channel it runs `publish-apk.sh` from a fresh clone of hwnhub's pushed default
+branch, so an edit in `~/git/hwnhub` counts only once it is pushed. Nothing is built on GitHub.
+The "hwnhub channel" action publishes an existing release's APK to the channel again, for a
+release whose channel push failed. The hwntools launcher that cut releases before
+(`release-photos-onthisday.sh` in `hwntools-custom-packages`) is retired: it skips the tests,
+the changelog and the channel.
+
+- Each release's notes are committed with the bump as
+  `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`, which the F-Droid client shows
+  as "what's new". The release body puts them under `## Changes`, and the install text for the
+  GitHub page after them under `## Install`.
+- The listing's texts and icon live in `fastlane/metadata/android/en-US/` (summary 80
+  characters at most, description 4000). `images/icon.png` is rendered from the launcher icon
+  (see "Icon"): fdroid cannot take an icon out of a release APK whose launcher icon is XML.
+- `CERT_SHA256` in the script is the release certificate's fingerprint. It changes only if the
+  keystore is replaced.
+- Removing a release in Project Manager deletes the GitHub release and the tag, not the
+  channel's copy: the F-Droid repo serves the removed build until a newer one is published.
+  The in-app updater compares version names only, so a phone that installed the removed build
+  is never offered the same version released again. After a removal, release the next version.
 
 ## Device workflow
 
@@ -110,6 +134,12 @@ launchers. `ic_launcher_monochrome.xml` carries the same scale.
 The adaptive background is a solid `#FF665C` (`drawable/ic_launcher_background.xml`, a filled
 rect, not the `@color` of the same name which the mipmap does not reference). `ui/theme/Theme.kt`
 uses the same four petal colours.
+
+The F-Droid listing cannot read the adaptive icon out of a release APK, so it has its own:
+`fastlane/metadata/android/en-US/images/icon.png`, rendered from `fastlane/icon.svg`, the same
+drawing in SVG, cut to the 72dp a launcher shows. It does not follow a change to the drawables by
+itself: change the SVG to match, then render it again with
+`convert -background none MSVG:fastlane/icon.svg -resize 512x512! -alpha off -depth 8 -strip fastlane/metadata/android/en-US/images/icon.png`.
 
 ## Documents protocol
 

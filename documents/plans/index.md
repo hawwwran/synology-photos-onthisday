@@ -72,6 +72,6 @@ box only when the work is done and verified, keep the `Progress:` header in step
 coherent group of ticks, and append `> Blocked: <reason>` under anything that cannot be finished
 rather than ticking it with a caveat.
 
-Releases are cut by `release-photos-onthisday.sh` (see `CLAUDE.md`), which pushes its
+Releases are cut by `.project-manager/release` (see `CLAUDE.md`), which pushes its
 `chore(release)` bump commit to `main` along with the tag. A session that starts after a release
 has to `git fetch` first, or it builds from the previous version.

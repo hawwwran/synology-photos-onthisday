@@ -1,0 +1,647 @@
+#!/usr/bin/env bash
+# Release script for Project Manager: ~/git/project-manager/docs/project-folder.md (spec 1).
+#
+# app:    bumps the version, runs the unit tests, builds and signs the APK on this computer, and
+#         publishes it as a GitHub release, which the installed apps read to offer it
+#         (app/src/main/java/com/hawwwran/photosonthisday/update/UpdateChecker.kt), and to the
+#         F-Droid repo of the hwnhub channel, where F-Droid clients find it. The release notes
+#         are committed with the bump (fastlane changelogs/<versionCode>.txt), so the tag
+#         carries what the F-Droid client shows as "what's new".
+# hwnhub: publishes the APK of an existing GitHub release to the channel again, for a release
+#         whose channel push failed after the tag was out. It takes the release's own APK, so
+#         the channel serves the same file the in-app updater does.
+#
+# Nothing is signed in CI: the key stays on this computer (CLAUDE.md, "Release signing"), and an
+# APK without the release certificate is refused before anything is pushed, as every phone would
+# refuse it as an update. The APK is placed into the channel by hwnhub's own publish-apk.sh, from
+# a fresh clone of hwnhub in the work folder, so ~/git/hwnhub is not touched.
+#
+# A release needs a working channel, on purpose, as for MTG Scanner and StrumBook: its F-Droid
+# repo is built and checked before anything is pushed, so a release reaches both places or
+# neither. Only the push of gh-pages, the last step, may fall behind the GitHub release.
+set -euo pipefail
+
+REPO="hawwwran/synology-photos-onthisday"
+APP_ID="com.hawwwran.photosonthisday"
+APP_NAME="On This Day"
+KEY_ALIAS="onthisday"
+# SHA-256 of the signing certificate, as apksigner prints it. Not a secret.
+CERT_SHA256="8e89324e6a25e72d0e1f2d0b7f966a39bfa0fb1b335931db800674d04d94e75c"
+VERSION_FILE="app/build.gradle.kts"
+# The APK's name on the release page. Up to v1.1.0 it was the label of an asset named
+# OnThisDay-<version>-release.apk; from here on it is the file name itself.
+APK_PREFIX="OnThisDay"
+# What the F-Droid client shows about the app: title, summary, description, icon, and per
+# build the release notes.
+METADATA_DIR="fastlane/metadata/android"
+CATEGORY="Multimedia"
+
+HWNHUB_REPO="hawwwran/hwnhub"
+HWNHUB_URL="https://hawwwran.github.io/hwnhub"
+# Where publish-apk.sh looks for the key that signs the F-Droid repo's index.
+HWNHUB_FDROID_KEY_DIR="$HOME/.config/hwnhub/fdroid"
+# No file watching: the clone is built once and thrown away. Lean: the computer is in use while
+# it builds (no parallel work, two workers, Kotlin compiled in Gradle's own process, no daemon
+# left behind).
+GRADLE=(./gradlew --console=plain --no-watch-fs --no-daemon --no-parallel --max-workers=2
+    -Pkotlin.compiler.execution.strategy=in-process)
+
+describe() {
+    cat <<'JSON'
+{
+  "spec": 1,
+  "actions": [
+    {"id": "app", "label": "Android app",
+     "summary": "Bumps the version, builds and signs the APK on this computer and publishes it as a GitHub release, where the installed apps find it, and to the F-Droid repo of the hwnhub channel.",
+     "kind": "release",
+     "tag": "v{version}",
+     "notes": true,
+     "dry_run": true,
+     "notes_context": "On This Day is an Android app that shows the photos a person took on today's date in every year of their Synology Photos library. The notes are shown in the app's update dialog, on the GitHub release, and by the F-Droid client as plain text of at most 500 characters: short bullets about what changed for the person using it."},
+    {"id": "hwnhub", "label": "hwnhub channel",
+     "summary": "Publishes the APK of an existing GitHub release to the F-Droid repo of the hwnhub channel.",
+     "kind": "publish",
+     "tag": "v{version}",
+     "from_branch": true,
+     "dry_run": true}
+  ]
+}
+JSON
+}
+
+project_dir() {
+    echo "${PM_PROJECT_DIR:-$PWD}"
+}
+
+# The JDK the build runs on: for run the clone's (PM_SOURCE_DIR), for check the checkout's.
+jdk_dir() {
+    sed -n 's/^org\.gradle\.java\.home=//p' "${PM_SOURCE_DIR:-$(project_dir)}/gradle.properties"
+}
+
+# The SDK the checkout's own builds use, in Gradle's order: local.properties, then the
+# environment. A folder counts only with platforms and build-tools in it: the Debian
+# android-sdk package has build-tools alone.
+sdk_dir() {
+    local dir
+    for dir in "$(sed -n 's/^sdk\.dir=//p' "$(project_dir)/local.properties" 2>/dev/null)" \
+        "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" "$HOME/Android/Sdk"; do
+        if [ -n "$dir" ] && [ -n "$(ls -A "$dir/platforms" 2>/dev/null)" ] \
+            && [ -n "$(ls -A "$dir/build-tools" 2>/dev/null)" ]; then
+            echo "$dir"
+            return
+        fi
+    done
+}
+
+file_version() {
+    sed -n -E 's/^ *versionName = "([^"]+)".*/\1/p' "$1/$VERSION_FILE"
+}
+
+file_code() {
+    sed -n -E 's/^ *versionCode = ([0-9]+).*/\1/p' "$1/$VERSION_FILE"
+}
+
+# The versionCode the tag $1 was released with, read in the repository at $2; nothing when
+# it lacks the tag.
+tag_code() {
+    git -C "$2" show "$1:$VERSION_FILE" 2>/dev/null | sed -n -E 's/^ *versionCode = ([0-9]+).*/\1/p'
+}
+
+# Fields ("version", "version_code") of the app's entry in the channel as it is served now,
+# from one copy of apps.json, separated by spaces; nothing when the app is not there yet.
+# Fails when the channel cannot be read. The query and the header get past GitHub Pages'
+# cache, which keeps apps.json for up to 10 minutes.
+channel_field() {
+    local apps
+    apps=$(curl -fsS --max-time 15 -H 'Cache-Control: no-cache' \
+        "$HWNHUB_URL/apps.json?t=$(date +%s%N)" 2>/dev/null) || return 1
+    printf '%s' "$apps" | python3 -c '
+import json, sys
+try:
+    apps = json.load(sys.stdin)
+except ValueError:
+    sys.exit(1)
+entry = next((a for a in apps if a.get("app_id") == sys.argv[1] and a.get("kind") == "apk"), None)
+print(" ".join(str(entry.get(field, "")) for field in sys.argv[2:]) if entry else "")' "$APP_ID" "$@"
+}
+
+# A Gradle property as the build sees it: from the environment (ORG_GRADLE_PROJECT_<name>),
+# else from gradle.properties in Gradle's user home, where "=", ":" or a space alone
+# separates the key. Plain values only: one written with backslash escapes is not unescaped
+# here as Gradle would.
+gradle_property() {
+    local env="ORG_GRADLE_PROJECT_$1"
+    # Set counts, empty or not: Gradle takes an empty variable over the file too.
+    if [ -n "${!env+set}" ]; then
+        printf '%s\n' "${!env}"
+        return
+    fi
+    sed -n -E "s/^[[:space:]]*$1([[:space:]]*[=:][[:space:]]*|[[:space:]]+)//p" \
+        "${GRADLE_USER_HOME:-$HOME/.gradle}/gradle.properties" 2>/dev/null | tail -n 1
+}
+
+has_notes() {
+    [ -n "${PM_NOTES_FILE:-}" ] && grep -q '[^[:space:]]' "$PM_NOTES_FILE" 2>/dev/null
+}
+
+# run checks the SDK again: it may be run by hand, or the SDK may have moved since check.
+require_sdk() {
+    if [ -z "$(sdk_dir)" ]; then
+        echo "::fail No Android SDK with platforms and build-tools found; set ANDROID_HOME, or sdk.dir in local.properties"
+        exit 1
+    fi
+}
+
+# The clone's gradle.properties, which check did not read, names the JDK publish-apk.sh runs on.
+require_jdk() {
+    if [ -z "$(jdk_dir)" ] || [ ! -x "$(jdk_dir)/bin/keytool" ]; then
+        echo "::fail No JDK at '$(jdk_dir)', the org.gradle.java.home of the pushed gradle.properties"
+        exit 1
+    fi
+}
+
+check_tools() {
+    local ready=0 tool
+    for tool in git gh python3 curl; do
+        if ! command -v "$tool" >/dev/null 2>&1; then
+            echo "::fail $tool is not installed"
+            ready=1
+        fi
+    done
+    [ "$ready" = 0 ] && echo "::ok git, gh, python3 and curl are installed"
+    return "$ready"
+}
+
+check_login() {
+    if ! gh auth status >/dev/null 2>&1; then
+        echo "::fail Not logged in to GitHub"
+        echo "::hint gh auth login"
+        return 1
+    fi
+    echo "::ok Logged in to GitHub as $(gh api user --jq .login 2>/dev/null)"
+}
+
+# The app action pushes the bump and the tag here, and the installed apps read the releases
+# without logging in: only a public repository's are there for them.
+check_app_repo() {
+    if [ "$(gh api "repos/$REPO" --jq .permissions.push 2>/dev/null)" != true ]; then
+        echo "::fail No push access to $REPO"
+        return 1
+    fi
+    echo "::ok Can push to $REPO"
+    if [ "$(gh api "repos/$REPO" --jq .visibility 2>/dev/null)" != public ]; then
+        echo "::fail $REPO is not public: the installed apps could not read its releases"
+        echo "::hint gh repo edit $REPO --visibility public (newer gh also wants --accept-visibility-change-consequences)"
+        return 1
+    fi
+    echo "::ok $REPO is public"
+}
+
+check_hwnhub_repo() {
+    if [ "$(gh api "repos/$HWNHUB_REPO" --jq .permissions.push 2>/dev/null)" != true ]; then
+        echo "::fail No push access to $HWNHUB_REPO"
+        return 1
+    fi
+    echo "::ok Can push to $HWNHUB_REPO"
+    # run takes publish-apk.sh from a fresh clone of hwnhub, not from ~/git/hwnhub.
+    if ! gh api "repos/$HWNHUB_REPO/contents/publish-apk.sh" --jq .name >/dev/null 2>&1; then
+        echo "::fail $HWNHUB_REPO has no publish-apk.sh on its default branch"
+        return 1
+    fi
+    echo "::ok $HWNHUB_REPO has publish-apk.sh"
+}
+
+check_channel() {
+    local ready=0
+    if command -v fdroid >/dev/null 2>&1; then
+        echo "::ok fdroid is installed"
+    else
+        echo "::fail fdroid is not installed; it makes and signs the F-Droid repo's index"
+        echo "::hint See 'One-time setup' in hwnhub's README"
+        ready=1
+    fi
+    if [ -f "$(project_dir)/$METADATA_DIR/en-US/summary.txt" ]; then
+        echo "::ok The F-Droid listing texts are in $METADATA_DIR"
+    else
+        echo "::fail No $METADATA_DIR/en-US/summary.txt: the F-Droid listing needs it"
+        ready=1
+    fi
+    if [ -f "$HWNHUB_FDROID_KEY_DIR/keystore.p12" ] && [ -f "$HWNHUB_FDROID_KEY_DIR/keystore-pass" ]; then
+        echo "::ok The hwnhub F-Droid repo key is in place"
+    else
+        echo "::fail The hwnhub F-Droid repo key is not in $HWNHUB_FDROID_KEY_DIR"
+        echo "::hint Restore keystore.p12 and keystore-pass from the backup: hwnhub's README"
+        ready=1
+    fi
+    return "$ready"
+}
+
+check_sdk() {
+    if [ -z "$(sdk_dir)" ]; then
+        echo "::fail No Android SDK with platforms and build-tools found"
+        echo "::hint Set ANDROID_HOME, or sdk.dir in local.properties"
+        return 1
+    fi
+    echo "::ok Android SDK at $(sdk_dir)"
+}
+
+# check_key and publish-apk.sh need the JDK's tools, which a JRE lacks.
+check_jdk() {
+    local tool
+    # Empty, the tests below would find the machine's own JDK under /bin.
+    if [ -z "$(jdk_dir)" ]; then
+        echo "::fail gradle.properties has no org.gradle.java.home, so the build's JDK is unknown"
+        return 1
+    fi
+    for tool in java jar jarsigner keytool; do
+        if [ ! -x "$(jdk_dir)/bin/$tool" ]; then
+            echo "::fail No JDK at $(jdk_dir) (org.gradle.java.home in gradle.properties): it has no $tool"
+            echo "::hint sudo apt install openjdk-21-jdk"
+            return 1
+        fi
+    done
+    echo "::ok JDK at $(jdk_dir)"
+}
+
+# Signs a throwaway jar the way the build signs the APK. That takes the keystore password,
+# the alias and the key password together, which listing the keystore would not.
+check_key() {
+    local keystore store_pass key_pass alias fingerprint probe jdk
+    keystore="$(project_dir)/keystore.jks"
+    jdk=$(jdk_dir)
+    store_pass=$(gradle_property OTD_KEYSTORE_PASSWORD)
+    key_pass=$(gradle_property OTD_KEY_PASSWORD)
+    alias=$(gradle_property OTD_KEY_ALIAS)
+    # Blank, the build signs with the default alias (app/build.gradle.kts), so the check does too.
+    [[ $alias =~ ^[[:space:]]*$ ]] && alias=$KEY_ALIAS
+    if [ ! -f "$keystore" ]; then
+        echo "::fail No keystore.jks in $(project_dir)"
+        echo "::hint Restore it from the backup: CLAUDE.md, 'Release signing'"
+        return 1
+    fi
+    if [ -z "$store_pass" ] || [ -z "$key_pass" ]; then
+        echo "::fail OTD_KEYSTORE_PASSWORD or OTD_KEY_PASSWORD is missing from" \
+            "${GRADLE_USER_HOME:-$HOME/.gradle}/gradle.properties and the environment"
+        echo "::hint Restore the three OTD_ lines from the backup: CLAUDE.md, 'Release signing'"
+        return 1
+    fi
+    if ! probe=$(mktemp -d) || ! (cd "$probe" && echo probe > probe.txt && "$jdk/bin/jar" cf probe.jar probe.txt); then
+        [ -z "${probe:-}" ] || rm -rf "$probe"
+        echo "::fail Cannot make a throwaway jar to test the key with (is the temporary folder full?)"
+        return 1
+    fi
+    if ! OTD_STORE="$store_pass" OTD_KEY="$key_pass" "$jdk/bin/jarsigner" -keystore "$keystore" \
+        -storepass:env OTD_STORE -keypass:env OTD_KEY "$probe/probe.jar" "$alias" >/dev/null 2>&1; then
+        rm -rf "$probe"
+        echo "::fail keystore.jks cannot sign with the OTD_ values Gradle is given" \
+            "(keystore password, key password or alias; a value with backslash escapes is not understood here)"
+        return 1
+    fi
+    rm -rf "$probe"
+    # In English, whatever the locale: the label read here is translated in some.
+    fingerprint=$(OTD_STORE="$store_pass" "$jdk/bin/keytool" -J-Duser.language=en -list -keystore "$keystore" \
+        -alias "$alias" -storepass:env OTD_STORE 2>/dev/null | sed -n 's/.*(SHA-256): //p' | tr -d ':' | tr 'A-F' 'a-f')
+    if [ "$fingerprint" != "$CERT_SHA256" ]; then
+        echo "::fail keystore.jks holds another key than the release key ($CERT_SHA256)"
+        return 1
+    fi
+    echo "::ok keystore.jks signs with the release key"
+}
+
+check_app() {
+    local ready=0
+    check_tools || return 1
+    if check_login; then
+        check_app_repo || ready=1
+        check_hwnhub_repo || ready=1
+    else
+        ready=1
+    fi
+    check_sdk || ready=1
+    if check_jdk; then
+        check_key || ready=1
+    else
+        ready=1
+    fi
+    check_channel || ready=1
+    echo "::current $(file_version "$(project_dir)")"
+    return "$ready"
+}
+
+check_hwnhub() {
+    local ready=0 live live_code fields
+    check_tools || return 1
+    if check_login; then
+        check_hwnhub_repo || ready=1
+    else
+        ready=1
+    fi
+    check_sdk || ready=1
+    check_jdk || ready=1
+    check_channel || ready=1
+    # Unread, the channel would pass for one that does not serve the app yet.
+    if ! fields=$(channel_field version version_code); then
+        echo "::fail Cannot read $HWNHUB_URL/apps.json to see which build the channel serves"
+        echo "::hint GitHub Pages may be down for a moment; check again"
+        return 1
+    fi
+    read -r live live_code <<<"$fields"
+    # Project Manager offers only the tags newer than ::current. A version released again after
+    # a removal keeps its name under a higher build, while the channel may still serve the
+    # removed one: the live version counts only when its build is its tag's.
+    if [ -n "$live" ] && [ "$(tag_code "v$live" "$(project_dir)")" = "$live_code" ]; then
+        echo "::current $live"
+    fi
+    return "$ready"
+}
+
+# check looks for the listing in the checkout; run builds from the pushed branch, which may
+# lack it.
+require_listing() {
+    if [ ! -f "$METADATA_DIR/en-US/summary.txt" ]; then
+        echo "::fail The pushed branch has no $METADATA_DIR/en-US/summary.txt: commit and push the F-Droid listing first"
+        exit 1
+    fi
+}
+
+# Commits $apk, with a freshly signed index, to gh-pages of a fresh hwnhub clone in the work
+# folder. publish-apk.sh checks the APK first: the app id, the version, the release key, not a
+# debug build. Nothing leaves the machine here. $apk_code is the APK's versionCode.
+build_into_channel() {
+    hub="$PM_WORK_DIR/hwnhub"
+    echo "::step Fetching the hwnhub channel"
+    rm -rf "$hub"
+    if ! git clone --quiet "https://github.com/$HWNHUB_REPO.git" "$hub" </dev/null; then
+        echo "::fail Cloning $HWNHUB_REPO failed; nothing was pushed to the channel"
+        exit 1
+    fi
+    if [ ! -x "$hub/publish-apk.sh" ]; then
+        echo "::fail $HWNHUB_REPO has no publish-apk.sh on its default branch; nothing was pushed to the channel"
+        exit 1
+    fi
+
+    echo "::step Placing the APK into the channel's F-Droid repo"
+    # The SDK and the JDK this script found, which need not be the ones on PATH.
+    if ! ANDROID_HOME="$(sdk_dir)" PATH="$(jdk_dir)/bin:$PATH" "$hub/publish-apk.sh" \
+        --apk "$apk" --app-id "$APP_ID" --app-name "$APP_NAME" \
+        --version "$PM_VERSION" --cert-sha256 "$CERT_SHA256" \
+        --metadata-dir "$PWD/$METADATA_DIR" --category "$CATEGORY" \
+        --fdroid-key-dir "$HWNHUB_FDROID_KEY_DIR" </dev/null; then
+        echo "::fail publish-apk.sh refused the APK or could not sign the index; nothing was pushed to the channel"
+        exit 1
+    fi
+    # apps.json is the channel's public list of what it serves. The commit about to be pushed
+    # has to list this build, or the release would reach GitHub alone.
+    if ! git -C "$hub" show gh-pages:apps.json 2>/dev/null | python3 -c '
+import json, sys
+apps = json.load(sys.stdin)
+sys.exit(0 if any(a.get("app_id") == sys.argv[1] and a.get("kind") == "apk"
+                  and a.get("version") == sys.argv[2] and str(a.get("version_code")) == sys.argv[3]
+                  for a in apps) else 1)' "$APP_ID" "$PM_VERSION" "$apk_code"; then
+        echo "::fail gh-pages does not list $APP_ID $PM_VERSION (build $apk_code) after publish-apk.sh; nothing was pushed to the channel"
+        exit 1
+    fi
+}
+
+# Fails, for the caller to say what follows, when the push is refused: another app may have
+# been published meanwhile.
+push_channel() {
+    local deadline
+    echo "::step Pushing the hwnhub channel"
+    if ! git -C "$hub" push --quiet origin gh-pages </dev/null; then
+        return 1
+    fi
+
+    # The build number, not the version name: a version published again keeps its name.
+    echo "::step Waiting for GitHub Pages to serve build $apk_code"
+    deadline=$((SECONDS + 180))
+    while [ "$SECONDS" -lt "$deadline" ]; do
+        [ "$(channel_field version_code || true)" = "$apk_code" ] && return 0
+        sleep 5
+    done
+    echo "::warn $HWNHUB_URL does not serve build $apk_code after 3 minutes; GitHub Pages may be slow:" \
+        "https://github.com/$HWNHUB_REPO/deployments"
+}
+
+# Writes the GitHub release's text to $body: the notes under "## Changes", then the install
+# text for the GitHub page under "## Install". The app's update dialog shows the whole body
+# cut at 800 characters, the install text included: keep it short, as it has always been.
+write_body() {
+    body="$PM_WORK_DIR/release-body.md"
+    {
+        if has_notes; then
+            echo "## Changes"
+            echo
+            # The notes' own headings go a level below this one.
+            sed -E 's/^#{1,2}[[:space:]]+/### /' "$PM_NOTES_FILE"
+            echo
+        fi
+        echo "## Install"
+        echo
+        echo "Download \`$(basename "$apk")\` and install it on your phone (allow installing from this"
+        echo "source when prompted). An existing install upgrades in place."
+    } > "$body"
+}
+
+run_app() {
+    local current code built length changelog
+    require_listing
+    require_sdk
+    require_jdk
+    echo "::step Setting the version to $PM_VERSION"
+    current=$(file_version .)
+    if [ "$(printf '%s\n' "$current" "$PM_VERSION" | sort -V | tail -n 1)" != "$PM_VERSION" ]; then
+        echo "::fail The files carry $current already; release a version above it"
+        exit 1
+    fi
+    # A removed or failed release leaves the files at its version. The in-app updater compares
+    # names (CLAUDE.md, "Releasing").
+    if [ "$current" = "$PM_VERSION" ]; then
+        echo "::warn The files carry $PM_VERSION already: if a build of it reached phones, their app's" \
+            "updater does not offer this one; a version above $PM_VERSION would be"
+    fi
+    # Android installs an update only with a higher versionCode, so every release needs one,
+    # also one made again after a removed release, whose files carry its name already (a phone
+    # may have installed the removed build).
+    code=$(($(file_code .) + 1))
+    sed -i -E "s/^( *versionCode = )[0-9]+/\1$code/; s/^( *versionName = )\"[^\"]+\"/\1\"$PM_VERSION\"/" "$VERSION_FILE"
+    if [ "$(file_version .)" != "$PM_VERSION" ] || [ "$(file_code .)" != "$code" ]; then
+        echo "::fail versionName and versionCode could not be set in $VERSION_FILE"
+        exit 1
+    fi
+    grep -E "^ *version(Code|Name) = " "$VERSION_FILE"
+    # The notes go into the release commit, where the F-Droid metadata keeps them per build.
+    # The client shows them as plain text, so a heading keeps its words and loses its #s.
+    if has_notes; then
+        changelog="$METADATA_DIR/en-US/changelogs/$code.txt"
+        if ! { mkdir -p "$(dirname "$changelog")" && sed -E 's/^#+[[:space:]]+//' "$PM_NOTES_FILE" > "$changelog"; }; then
+            echo "::fail Writing $changelog failed; nothing was pushed"
+            exit 1
+        fi
+        # The F-Droid client shows the first 500 characters, and publish-apk.sh warns of more
+        # only in the log. It counts after taking out links and bold, so a little lower than
+        # this count of the file. Counted in Python: wc -m counts bytes under the LC_ALL=C
+        # Project Manager runs this with.
+        if ! length=$(python3 -c 'import sys; print(len(open(sys.argv[1], encoding="utf-8").read().rstrip()))' "$changelog"); then
+            echo "::fail The release notes cannot be read as UTF-8; nothing was pushed"
+            exit 1
+        fi
+        if [ "$length" -gt 500 ]; then
+            echo "::warn The notes are $length characters of Markdown; the F-Droid client shows the" \
+                "first 500 of them as plain text, without the Markdown marks, as what's new"
+        fi
+    fi
+    # Before the build: AGP writes the commit it builds into the APK
+    # (META-INF/version-control-info.textproto), which is then the tagged release commit.
+    if ! git add "$VERSION_FILE" "$METADATA_DIR" \
+        || ! { git diff --cached --quiet || git commit --quiet -m "chore(release): $PM_TAG"; } \
+        || ! git tag -a "$PM_TAG" -m "Release $PM_TAG"; then
+        echo "::fail Committing or tagging $PM_TAG in the clone failed (git's message is in the log); nothing was pushed"
+        exit 1
+    fi
+    # A fresh clone lacks what git ignores: where the SDK is, and the keystore.
+    printf 'sdk.dir=%s\n' "$(sdk_dir)" > local.properties
+
+    echo "::step Running the unit tests"
+    if ! "${GRADLE[@]}" :app:testDebugUnitTest </dev/null; then
+        echo "::fail The unit tests failed; nothing was pushed"
+        exit 1
+    fi
+
+    echo "::step Building and signing the APK"
+    if ! "${GRADLE[@]}" :app:assembleRelease "-POTD_KEYSTORE_FILE=$PM_PROJECT_DIR/keystore.jks" </dev/null; then
+        echo "::fail Building the APK failed; nothing was pushed"
+        exit 1
+    fi
+    # Named after versionName (archivesBaseName in app/build.gradle.kts).
+    built=$(find app/build/outputs/apk/release -name '*.apk' 2>/dev/null || true)
+    if [ "$(wc -l <<<"$built")" != 1 ] || [ ! -f "$built" ]; then
+        built=${built//$'\n'/, }
+        echo "::fail Expected one APK in app/build/outputs/apk/release, found: ${built:-none}"
+        exit 1
+    fi
+    apk="$PM_WORK_DIR/$APK_PREFIX-$PM_VERSION.apk"
+    if ! cp "$built" "$apk"; then
+        echo "::fail Copying the APK to $PM_WORK_DIR failed; nothing was pushed"
+        exit 1
+    fi
+    apk_code=$code
+
+    build_into_channel
+    write_body
+
+    if [ "${PM_DRY_RUN:-}" = 1 ]; then
+        echo "::warn Dry run: $apk was built and verified; the release commit and $PM_TAG are in $PWD," \
+            "the channel commit in $hub; nothing was pushed"
+        return 0
+    fi
+
+    echo "::point-of-no-return"
+    echo "::step Pushing $PM_DEFAULT_BRANCH and $PM_TAG"
+    # Both or neither: the bump on the branch without its tag would be a release half made.
+    if ! git push --quiet --atomic origin "HEAD:$PM_DEFAULT_BRANCH" "refs/tags/$PM_TAG"; then
+        echo "::fail Pushing $PM_DEFAULT_BRANCH and $PM_TAG failed; nothing was pushed"
+        exit 1
+    fi
+    [ "$(git rev-parse HEAD)" = "$PM_SOURCE_COMMIT" ] || echo "::commit $(git rev-parse HEAD)"
+
+    echo "::step Creating the GitHub release"
+    if ! gh release create "$PM_TAG" --repo "$REPO" --title "$APP_NAME v$PM_VERSION" --notes-file "$body" "$apk" </dev/null; then
+        # Project Manager keeps the work folder of a failed run, the body and the APK with it.
+        echo "::fail $PM_TAG is pushed, but creating its GitHub release failed. Create it by hand:" \
+            "gh release create $PM_TAG --repo $REPO --title '$APP_NAME v$PM_VERSION' --notes-file $body $apk;" \
+            "then the 'hwnhub channel' action publishes it to the channel"
+        exit 1
+    fi
+    # The release is out by now, and phones find it on GitHub: a channel left behind is for the
+    # 'hwnhub channel' action to catch up, not a failed release.
+    if ! push_channel; then
+        echo "::warn $PM_TAG is out on GitHub, but pushing gh-pages of $HWNHUB_REPO failed (another app" \
+            "may have been published meanwhile); the 'hwnhub channel' action publishes it to the channel"
+    fi
+    echo "::url https://github.com/$REPO/releases/tag/$PM_TAG"
+}
+
+run_hwnhub() {
+    local download name assets candidate
+    require_listing
+    require_sdk
+    require_jdk
+    echo "::step Fetching the APK of the $PM_TAG release"
+    download="$PM_WORK_DIR/release"
+    if ! assets=$(gh release view "$PM_TAG" --repo "$REPO" --json assets --jq '.assets[].name' </dev/null); then
+        echo "::fail Cannot read the $PM_TAG release on GitHub (gh's message is in the log); the 'Android app' action makes one"
+        exit 1
+    fi
+    # By name, so that the channel gets the file the in-app updater does. Releases up to v1.1.0
+    # named it with a -release suffix.
+    name=""
+    for candidate in "$APK_PREFIX-$PM_VERSION.apk" "$APK_PREFIX-$PM_VERSION-release.apk"; do
+        if grep -qxF "$candidate" <<<"$assets"; then
+            name=$candidate
+            break
+        fi
+    done
+    if [ -z "$name" ]; then
+        echo "::fail The $PM_TAG release has no $APK_PREFIX-$PM_VERSION.apk among its files"
+        exit 1
+    fi
+    if ! gh release download "$PM_TAG" --repo "$REPO" --pattern "$name" --dir "$download" </dev/null; then
+        echo "::fail Downloading $name from the $PM_TAG release failed (gh's message is in the log)"
+        exit 1
+    fi
+    apk="$download/$name"
+    # The tag is the release commit, whose versionCode the APK was built with.
+    apk_code=$(tag_code "$PM_TAG" .) || apk_code=""
+    if [ -z "$apk_code" ]; then
+        echo "::fail Cannot read the versionCode of $PM_TAG from its $VERSION_FILE"
+        exit 1
+    fi
+
+    build_into_channel
+    if [ "${PM_DRY_RUN:-}" = 1 ]; then
+        echo "::warn Dry run: the channel commit was made in $hub and not pushed"
+        return 0
+    fi
+    echo "::point-of-no-return"
+    if ! push_channel; then
+        echo "::fail Pushing gh-pages of $HWNHUB_REPO failed (another app may have been published meanwhile);" \
+            "run the 'hwnhub channel' action again"
+        exit 1
+    fi
+    echo "::url $HWNHUB_URL/"
+}
+
+require_env() {
+    local name
+    for name in "$@"; do
+        if [ -z "${!name:-}" ]; then
+            echo "::fail $name is not set: Project Manager sets it, and its log names it for a run by hand"
+            exit 2
+        fi
+    done
+}
+
+run() {
+    require_env PM_VERSION PM_TAG PM_WORK_DIR
+    case "${1:-}" in
+        app) require_env PM_PROJECT_DIR PM_DEFAULT_BRANCH PM_SOURCE_COMMIT; run_app ;;
+        hwnhub) run_hwnhub ;;
+        *) echo "::fail Unknown action: ${1:-}"; exit 2 ;;
+    esac
+}
+
+check() {
+    case "${1:-}" in
+        app) check_app ;;
+        hwnhub) check_hwnhub ;;
+        *) echo "::fail Unknown action: ${1:-}"; return 2 ;;
+    esac
+}
+
+case "${1:-}" in
+    describe) describe ;;
+    check) check "${2:-}" ;;
+    run) run "${2:-}" ;;
+    *) echo "usage: release describe | check ACTION | run ACTION" >&2; exit 2 ;;
+esac
