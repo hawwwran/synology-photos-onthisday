@@ -18,7 +18,7 @@ import java.io.File
 @OptIn(ExperimentalCoroutinesApi::class)
 class UpdateViewModelTest {
 
-    private val info = UpdateInfo("1.0.0", "1.1.0", "https://example/a.apk", 1234L, "notes", isNewer = true, stale = false)
+    private val info = UpdateInfo("1.0.0", "1.1.0", "https://example/a.apk", 1234L, isNewer = true, stale = false)
     private val apk = File("OnThisDay-1.1.0.apk")
 
     private var outcome: CheckOutcome = CheckOutcome.Unreachable

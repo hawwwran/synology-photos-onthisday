@@ -11,7 +11,6 @@ data class UpdateInfo(
     val latestVersion: String,
     val apkUrl: String,
     val apkSize: Long,
-    val releaseNotes: String,
     val isNewer: Boolean,
     val stale: Boolean,
 )

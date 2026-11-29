@@ -130,7 +130,6 @@ class UpdateChecker(
                 latestVersion = latest,
                 apkUrl = r.apkUrl,
                 apkSize = r.apkSize,
-                releaseNotes = r.body,
                 isNewer = isNewerVersion(latest, currentVersion),
                 stale = stale,
             ),
@@ -155,7 +154,7 @@ class UpdateChecker(
                 ?.mapNotNull { it as? JsonObject }
                 ?.firstOrNull { it.string("name").endsWith(".apk", ignoreCase = true) && it.string("browser_download_url").isNotEmpty() }
                 ?: continue
-            return ParsedRelease(tag, apk.string("browser_download_url"), apk.long("size"), release.string("body"))
+            return ParsedRelease(tag, apk.string("browser_download_url"), apk.long("size"))
         }
         return null
     }
@@ -191,8 +190,10 @@ class UpdateChecker(
     @Serializable
     private data class CachedRelease(val fetchedAt: Long, val lastModified: String = "", val release: ParsedRelease)
 
+    // A cache from a build that kept the release's body still reads, as long as the checker's
+    // json (AppJson by default) ignores unknown keys.
     @Serializable
-    private data class ParsedRelease(val tagName: String, val apkUrl: String, val apkSize: Long = 0, val body: String = "")
+    private data class ParsedRelease(val tagName: String, val apkUrl: String, val apkSize: Long = 0)
 
     companion object {
         private const val DEFAULT_BASE_URL = "https://api.github.com"

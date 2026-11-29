@@ -91,14 +91,6 @@ private fun BodyContent(state: UpdateUiState, onOpenPlayProtect: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (state.info.releaseNotes.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    state.info.releaseNotes.trim().take(800),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
             // The app never learns why the system installer failed (ACTION_VIEW has no result), so
             // the likeliest cause is named here, where the user lands again after a failure: Play
             // Protect scans sideloaded APKs and rejected v1.0.1 on the owner's phone (2026-09-03).

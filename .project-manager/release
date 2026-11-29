@@ -424,8 +424,9 @@ push_channel() {
 }
 
 # Writes the GitHub release's text to $body: the notes under "## Changes", then the install
-# text for the GitHub page under "## Install". The app's update dialog shows the whole body
-# cut at 800 characters, the install text included: keep it short, as it has always been.
+# text for the GitHub page under "## Install". The update dialog of builds up to 1.1.1 shows
+# the whole body cut at 800 characters, the install text included: keep it short, as it has
+# always been. Later builds show only the version.
 write_body() {
     body="$PM_WORK_DIR/release-body.md"
     {

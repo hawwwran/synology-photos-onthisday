@@ -52,7 +52,6 @@ class UpdateCheckerTest {
         assertEquals("1.1.0", outcome.info.latestVersion)
         assertEquals("https://x/a.apk", outcome.info.apkUrl)
         assertEquals(24_000_000L, outcome.info.apkSize)
-        assertEquals("Fixes.", outcome.info.releaseNotes)
         assertTrue(outcome.info.isNewer)
         assertTrue(cacheFile.exists())
     }
