@@ -89,8 +89,8 @@ the changelog and the channel.
   as "what's new". The release body puts them under `## Changes`, and the install text for the
   GitHub page after them under `## Install`.
 - The listing's texts and icon live in `fastlane/metadata/android/en-US/` (summary 80
-  characters at most, description 4000). `images/icon.png` is rendered from the launcher icon
-  (see "Icon"): fdroid cannot take an icon out of a release APK whose launcher icon is XML.
+  characters at most, description 4000). `images/icon.png` is rendered from the launcher icon's
+  picture (see "Icon"): fdroid cannot take an icon out of a release APK whose launcher icon is XML.
 - `CERT_SHA256` in the script is the release certificate's fingerprint. It changes only if the
   keystore is replaced.
 - Removing a release in Project Manager deletes the GitHub release and the tag, not the
@@ -119,27 +119,33 @@ everything. **Never the employer's namespace**: this is personal work.
 
 ## Icon
 
-`app/src/main/res/drawable/ic_launcher_foreground.xml` is one petal path rotated four times
-around (54, 54). Up is white for the day being shown, left and right are warm (rose, amber), and
-the down petal is turquoise, the one cool note.
+The launcher icon is a picture of four felt petals on coral felt, `fastlane/icon-source.png`
+(1254 px, kept byte for byte as it was generated). The drawing is the earlier vector icon's. Each
+petal tapers to a point at the centre and rounds off outward; pointed the other way it reads as
+a spike rather than a flower. Up is white for the day being shown, left and right are warm
+(rose, amber), and the down petal is turquoise, the one cool note. The felt colours are close to
+`ui/theme/Palette.kt`, not equal, and the app keeps its own.
 
-The petal tapers to a point at the centre and rounds off outward. Pointed the other way it
-reads as a spike rather than a flower, which is what the first attempt looked like. Body radius
-14 centred 20dp out puts the outer edge at 34dp; narrowing the body would open a dark cross in
-the middle because adjacent petals stop touching, so the whole flower is instead shrunk by a
-single outer `scaleX/scaleY 0.85` group about (54, 54). That keeps the petals touching each
-other but pulls the outer edge in to ~29dp, off the mask edge, so nothing is clipped on round
-launchers. `ic_launcher_monochrome.xml` carries the same scale.
+`scripts/render-launcher-icon.sh` renders everything taken from the picture, and its outputs are
+committed: the adaptive icon's image layer as `mipmap-{mdpi..xxxhdpi}/ic_launcher_foreground.webp`
+(108 to 432 px), and the F-Droid listing icon. Its header records the crop geometry, measured on
+this picture; a new picture needs it measured again. The flower's outer edge lands ~29dp from the
+centre of the 108dp layer, off the mask edge, so nothing is clipped on round launchers. The
+picture is too small for the whole layer, so the margin beyond it is mirrored felt, seen only
+while a launcher moves the layer.
 
-The adaptive background is a solid `#FF665C` (`drawable/ic_launcher_background.xml`, a filled
-rect, not the `@color` of the same name which the mipmap does not reference). `ui/theme/Theme.kt`
-uses the same four petal colours.
+Under the image layer is a solid `#F7422E`, the felt's coral (`drawable/ic_launcher_background.xml`,
+a filled rect, not the `@color` of the same name which the mipmap does not reference). The image
+layer is opaque, so the background is never seen.
+
+`drawable/ic_launcher_monochrome.xml`, the layer for themed icons, is still a vector: one petal
+path rotated four times around (54, 54). Body radius 14 centred 20dp out puts the outer edge at
+34dp; narrowing the body would split the silhouette because adjacent petals stop touching, so
+the whole flower is instead shrunk by a single outer `scaleX/scaleY 0.85` group about (54, 54),
+to ~29dp like the picture.
 
 The F-Droid listing cannot read the adaptive icon out of a release APK, so it has its own:
-`fastlane/metadata/android/en-US/images/icon.png`, rendered from `fastlane/icon.svg`, the same
-drawing in SVG, cut to the 72dp a launcher shows. It does not follow a change to the drawables by
-itself: change the SVG to match, then render it again with
-`convert -background none MSVG:fastlane/icon.svg -resize 512x512! -alpha off -depth 8 -strip fastlane/metadata/android/en-US/images/icon.png`.
+`fastlane/metadata/android/en-US/images/icon.png`, the 72dp a launcher shows, at 512 px.
 
 ## Documents protocol
 

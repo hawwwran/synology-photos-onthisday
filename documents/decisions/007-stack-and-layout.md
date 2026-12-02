@@ -49,6 +49,15 @@ read as one thing.
 - No dependency injection framework. The graph is a client, a database and a session store,
   constructed in `OnThisDayApp`.
 
+## Amendments
+
+- 2026-12-02: **the icon is a felt picture of the same flower.** The image layer is now bitmaps
+  in `mipmap-*`, rendered from `fastlane/icon-source.png` by `scripts/render-launcher-icon.sh`;
+  only the themed-icon layer is still a vector. "One vector, three files" no longer holds: the
+  image layer is five density bitmaps, over a solid background in the felt's coral. The felt colours only approach the four above, and
+  the owner kept the Compose palette as it was, so the app and the icon are close in colour, not
+  equal.
+
 ## Related
 
 [[001-web-api-is-the-only-source]]

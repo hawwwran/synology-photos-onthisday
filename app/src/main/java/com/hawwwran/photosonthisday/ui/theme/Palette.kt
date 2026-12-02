@@ -3,9 +3,9 @@ package com.hawwwran.photosonthisday.ui.theme
 import androidx.compose.ui.graphics.Color
 
 /**
- * The launcher icon's palette, so the app and its icon read as one thing. `res/values/colors.xml`
- * carries the same values for the icon's vector drawables, which cannot read Compose colours;
- * the two must be kept equal by hand.
+ * The launcher icon's palette, so the app and its icon read as one thing. The icon is a felt
+ * picture (`fastlane/icon-source.png`) whose colours are close to these, not equal; the app keeps
+ * these.
  */
 internal object Palette {
     val Today = Color(0xFFFFFFFF)

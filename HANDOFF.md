@@ -22,7 +22,7 @@ per-account access and the app implements no permission logic. That is
 | --- | --- |
 | Gradle build | Works. `./gradlew testDebugUnitTest assembleDebug` is green (117 JVM tests as of 2026-09-03) |
 | App | Full path to the day screen: sign-in, day index in Room, and the day grid with per-year sections and Coil thumbnails over `X-SYNO-TOKEN`. Verified on the Vivo V2145 against the live NAS |
-| Launcher icon | Adaptive, one vector petal rotated four times, three warm and one white |
+| Launcher icon | Adaptive, a felt picture of four petals (white, rose, amber, turquoise), rendered by `scripts/render-launcher-icon.sh`; the themed-icon layer is still a vector |
 | Day-selection logic | Written and tested. `core/DayIndex.kt` plus `DayIndexTest.kt` |
 | Product spec | `documents/plans/plan.md`. §11 now carries the answers |
 | Plans | 001-005 and 009-011 done and their files removed (the index says where each record went). Live: 006, 007, 008 with a parked check each, and 012, the likes 502 on a second account |

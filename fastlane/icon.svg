@@ -1,9 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="18 18 72 72">
-  <rect x="0" y="0" width="108" height="108" fill="#FF665C"/>
-  <g transform="translate(54 54) scale(0.85) translate(-54 -54)">
-    <path d="M54,54 L64,43.8 A14,14 0 1 0 44,43.8 Z" fill="#FFFFFF" transform="rotate(0 54 54)"/>
-    <path d="M54,54 L64,43.8 A14,14 0 1 0 44,43.8 Z" fill="#FFC24A" transform="rotate(90 54 54)"/>
-    <path d="M54,54 L64,43.8 A14,14 0 1 0 44,43.8 Z" fill="#52D1C4" transform="rotate(180 54 54)"/>
-    <path d="M54,54 L64,43.8 A14,14 0 1 0 44,43.8 Z" fill="#C23B63" transform="rotate(270 54 54)"/>
-  </g>
-</svg>
