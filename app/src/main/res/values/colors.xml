@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <!-- Night ground, so the one white petal reads as the highlighted day. -->
-    <color name="ic_launcher_background">#FF665C</color>
-</resources>

@@ -135,8 +135,7 @@ picture is too small for the whole layer, so the margin beyond it is mirrored fe
 while a launcher moves the layer.
 
 Under the image layer is a solid `#F7422E`, the felt's coral (`drawable/ic_launcher_background.xml`,
-a filled rect, not the `@color` of the same name which the mipmap does not reference). The image
-layer is opaque, so the background is never seen.
+a filled rect). The image layer is opaque, so the background is never seen.
 
 `drawable/ic_launcher_monochrome.xml`, the layer for themed icons, is still a vector: one petal
 path rotated four times around (54, 54). Body radius 14 centred 20dp out puts the outer edge at
